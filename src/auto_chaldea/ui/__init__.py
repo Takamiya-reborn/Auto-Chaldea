@@ -9,10 +9,16 @@ from auto_chaldea.ui.main_window import MainWindow
 from auto_chaldea.ui.views.connect_dialog import ConnectDialog
 
 
-# 启动图形界面：先连接设备，断开后回到连接页支持重连
+# 启动图形界面：--qml 走 QML 重写版（迁移期共存），默认仍为 Widgets
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Auto-Chaldea")
+
+    if "--qml" in sys.argv:
+        from auto_chaldea.ui.qml_bridge import start_qml_app
+
+        return start_qml_app(app)
+
     apply_theme(app)
 
     reconnect_port = None

@@ -1,0 +1,610 @@
+# QML 桥接控制器：App 门面对象，QML 只与 App.* 交互。
+# 运行生命周期逻辑逐行对照 views/task_detail.py 移植；设备断开 /
+# 重连语义对照 main_window.py + ui/__init__.py 的旧循环。
+# runtime 三件套（state / worker / device_monitor）原样复用。
+
+import subprocess
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QThreadPool, QUrl, Signal, Slot
+from PySide6.QtGui import QImage, QDesktopServices
+
+from auto_chaldea.core.task_loader import load_task_file
+from auto_chaldea.core.task_schema import task_step_view
+from auto_chaldea.ui.common.theme import FGO
+from auto_chaldea.ui.qml_bridge.connect_worker import ConnectWorker
+from auto_chaldea.ui.qml_bridge.models import (
+    StepTableModel,
+    TaskTreeModel,
+    TemplateTreeModel,
+)
+from auto_chaldea.ui.runtime.device_monitor import DeviceMonitor
+from auto_chaldea.ui.runtime.state import RunStateStore
+from auto_chaldea.ui.runtime.worker import TaskWorker
+from auto_chaldea.utils.adb_device import disconnect_device
+from auto_chaldea.utils.paths import TASK_DIR, TEMPLATE_DIR
+
+
+# 在文件管理器中打开目录（card_tree.open_directory 的移植）
+def _open_directory(path):
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+# 在资源管理器中选中文件；非 Windows 退化为打开所在目录
+# （card_tree.reveal_file 的移植）
+def _reveal_file(path):
+    if sys.platform == "win32":
+        # explorer 的 /select 参数不支持 list 形式的自动引号，需手工拼接
+        subprocess.run(f'explorer /select,"{path}"', check=False)
+    else:
+        _open_directory(path.parent)
+
+
+class AppController(QObject):
+    # 设备断开（监控发现 / 执行中发现 / 手动确认）：QML 重开连接对话框
+    deviceDisconnected = Signal()
+    # 请求弹出执行次数对话框（requestRun 校验通过后）
+    runDialogRequested = Signal()
+    # 异步连接结果 (ok, message)；QML 侧重置焦点等
+    connectFinished = Signal(bool, str)
+
+    # ---- 属性变更信号 ----
+    devicePortChanged = Signal()
+    initialPortChanged = Signal()
+    connectStateChanged = Signal()
+    connectMessageChanged = Signal()
+    taskSelectedChanged = Signal()
+    taskTitleChanged = Signal()
+    taskMetaChanged = Signal()
+    taskDescChanged = Signal()
+    runningChanged = Signal()
+    pausedChanged = Signal()
+    runningRowChanged = Signal()
+    statusTextChanged = Signal()
+    statusColorChanged = Signal()
+    runPrefixChanged = Signal()
+    portTextChanged = Signal()
+    lastTotalChanged = Signal()
+    lastUseApplesChanged = Signal()
+    templateSelectedChanged = Signal()
+    templateNameChanged = Signal()
+    templateInfoChanged = Signal()
+    templateSourceChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._task_model = TaskTreeModel(TASK_DIR, self)
+        self._template_model = TemplateTreeModel(TEMPLATE_DIR, self)
+        self._step_model = StepTableModel(self)
+
+        # 周回轮数状态仓：界面与执行引擎共用（引擎在工作线程写入，
+        # 信号排队投递到主线程）
+        self._store = RunStateStore(self)
+        self._store.run_started.connect(self._on_run_started)
+        self._store.changed.connect(self._on_store_changed)
+
+        self._task = None
+        self._filename = ""
+        self._worker = None
+        # 节点子步骤 → 表格行号映射，执行进度高亮用
+        self._step_rows = {}
+        self._row_count = 0
+
+        self._device_port = 0  # 0 = 未连接
+        self._initial_port = 0  # 连接对话框预填（断开后重连沿用）
+        self._device_monitor = None
+        self._disconnecting = False
+
+        self._connect_state = "idle"  # idle / connecting / ok / failed
+        self._connect_message = ""
+
+        self._task_selected = False
+        self._task_title = ""
+        self._task_meta = ""
+        self._task_desc = ""
+
+        self._running = False
+        self._paused = False
+        self._running_row = -1
+
+        self._status_text = "就绪"
+        self._status_color = ""  # hex 字符串，空串 = 不画圆点
+        self._port_text = ""
+
+        self._last_total = 1
+        self._last_use_apples = False
+
+        self._template_selected = False
+        self._template_name = ""
+        self._template_info = ""
+        self._template_source = ""
+
+    # ---- 属性暴露 ----
+
+    @Property(int, notify=devicePortChanged)
+    def devicePort(self):
+        return self._device_port
+
+    @Property(int, notify=initialPortChanged)
+    def initialPort(self):
+        return self._initial_port
+
+    @Property(str, notify=connectStateChanged)
+    def connectState(self):
+        return self._connect_state
+
+    @Property(str, notify=connectMessageChanged)
+    def connectMessage(self):
+        return self._connect_message
+
+    @Property("QVariant", constant=True)
+    def taskModel(self):
+        return self._task_model
+
+    @Property("QVariant", constant=True)
+    def templateModel(self):
+        return self._template_model
+
+    @Property("QVariant", constant=True)
+    def stepModel(self):
+        return self._step_model
+
+    @Property(bool, notify=taskSelectedChanged)
+    def taskSelected(self):
+        return self._task_selected
+
+    @Property(str, notify=taskTitleChanged)
+    def taskTitle(self):
+        return self._task_title
+
+    @Property(str, notify=taskMetaChanged)
+    def taskMeta(self):
+        return self._task_meta
+
+    @Property(str, notify=taskDescChanged)
+    def taskDesc(self):
+        return self._task_desc
+
+    @Property(bool, notify=runningChanged)
+    def running(self):
+        return self._running
+
+    @Property(bool, notify=pausedChanged)
+    def paused(self):
+        return self._paused
+
+    @Property(str, notify=pausedChanged)
+    def pauseLabel(self):
+        return "继续" if self._paused else "暂停"
+
+    @Property(int, notify=runningRowChanged)
+    def runningRow(self):
+        return self._running_row
+
+    @Property(str, notify=statusTextChanged)
+    def statusText(self):
+        return self._status_text
+
+    @Property(str, notify=statusColorChanged)
+    def statusColor(self):
+        return self._status_color
+
+    # 会话进行中时附加「第 X/Y 轮」前缀（当前轮号由状态仓实时计算）
+    @Property(str, notify=runPrefixChanged)
+    def runPrefix(self):
+        if self._store.total:
+            return f"第 {self._store.current_run}/{self._store.total} 轮 · "
+        return ""
+
+    # 设备端口输入框（QML 双向绑定）
+    @Property(str, notify=portTextChanged)
+    def portText(self):
+        return self._port_text
+
+    @portText.setter
+    def portText(self, value):
+        text = str(value)
+        if text != self._port_text:
+            self._port_text = text
+            self.portTextChanged.emit()
+
+    @Property(int, notify=lastTotalChanged)
+    def lastTotal(self):
+        return self._last_total
+
+    @Property(bool, notify=lastUseApplesChanged)
+    def lastUseApples(self):
+        return self._last_use_apples
+
+    @Property(bool, notify=templateSelectedChanged)
+    def templateSelected(self):
+        return self._template_selected
+
+    @Property(str, notify=templateNameChanged)
+    def templateName(self):
+        return self._template_name
+
+    @Property(str, notify=templateInfoChanged)
+    def templateInfo(self):
+        return self._template_info
+
+    @Property(str, notify=templateSourceChanged)
+    def templateSource(self):
+        return self._template_source
+
+    # ---- 任务树 ----
+
+    @Slot()
+    def refreshTasks(self):
+        self._task_model.rebuild()
+        self.selectTask("", "")
+
+    # 选中任务文件：懒加载 YAML；path 为空表示取消选择。
+    # 切换前先终止后台线程，否则旧任务继续占用设备且其信号
+    # 会写进新任务的表格
+    @Slot(str, str)
+    def selectTask(self, path, relpath=""):
+        self._cancel_running_worker()
+        self._store.clear_session()
+
+        task = load_task_file(Path(path)) if path else None
+        if task is None:
+            self._task = None
+            self._filename = ""
+            self._step_rows = {}
+            self._row_count = 0
+            self._set_task_selected(False)
+            return
+
+        rows, node_rows = task_step_view(task)
+        self._task = task
+        self._filename = relpath
+        self._step_rows = node_rows
+        self._row_count = len(rows)
+
+        name = task.get("task_name") or task.get("name") or "未命名任务"
+        self._task_title = name
+        # 表格行与运行时步骤一一对应（命名坐标点展开后），首尾加「准备」
+        # 「收尾」锚点行对应周回外壳节点
+        self._task_meta = f"来源 {relpath}.yaml · 共 {len(rows)} 个步骤"
+        prerequisite = task.get("prerequisite") or task.get("description")
+        self._task_desc = f"执行要求：{prerequisite}" if prerequisite else ""
+
+        self._step_model.set_steps(rows)
+        self._running_row = -1
+        self.runningRowChanged.emit()
+        self._set_status("就绪")
+        self._set_task_selected(True)
+
+    # 在文件管理器中定位树节点；空白处打开 fallbackDir
+    @Slot(str, bool, str)
+    def revealPath(self, path, is_dir, fallback_dir):
+        if not path:
+            _open_directory(Path(fallback_dir))
+        elif is_dir:
+            _open_directory(Path(path))
+        else:
+            _reveal_file(Path(path))
+
+    # ---- 模板树 ----
+
+    @Slot()
+    def refreshTemplates(self):
+        self._template_model.rebuild()
+        self.selectTemplate("")
+
+    @Slot(str)
+    def selectTemplate(self, path):
+        if not path:
+            self._template_selected = False
+            self._template_name = ""
+            self._template_info = ""
+            self._template_source = ""
+            self.templateSelectedChanged.emit()
+            self.templateNameChanged.emit()
+            self.templateInfoChanged.emit()
+            self.templateSourceChanged.emit()
+            return
+        file_path = Path(path)
+        image = QImage(str(file_path))
+        size_text = f"{image.width()}×{image.height()}" if not image.isNull() else "未知尺寸"
+        self._template_name = file_path.stem
+        self._template_info = f"{file_path} · {size_text}"
+        self._template_source = QUrl.fromLocalFile(str(file_path)).toString()
+        self._template_selected = True
+        self.templateSelectedChanged.emit()
+        self.templateNameChanged.emit()
+        self.templateInfoChanged.emit()
+        self.templateSourceChanged.emit()
+
+    # ---- 任务执行（对照 task_detail.py） ----
+
+    # 终止仍在执行的后台线程并把界面复位到非运行态；先断开 worker 的
+    # 全部信号再停止，避免排队中的步骤事件在线程结束后仍投递到已切换
+    # 的新表格
+    def _cancel_running_worker(self):
+        worker = self._worker
+        if worker is None:
+            return
+        for signal in (
+            worker.node_step,
+            worker.skip_consumed,
+            worker.device_disconnected,
+            worker.log_message,
+            worker.finished_run,
+        ):
+            signal.disconnect()
+        worker.stop()
+        worker.wait()
+        worker.deleteLater()
+        self._worker = None
+        self._set_running(False)
+        self._step_model.clear_running_row()
+
+    def _set_running(self, running):
+        if self._running != running:
+            self._running = running
+            self.runningChanged.emit()
+        if not running and self._paused:
+            # pauseLabel 与 paused 共用 pausedChanged 通知
+            self._paused = False
+            self.pausedChanged.emit()
+
+    # 执行按钮：校验后请求弹出次数对话框（QML 弹窗，确认后回调
+    # confirmRun）。模态 exec() 语义改为回调流，此处需复验可执行性
+    @Slot()
+    def requestRun(self):
+        if self._worker is not None or self._task is None:
+            return
+        rows, _ = task_step_view(self._task)
+        if len(rows) <= 2:
+            # 只剩「准备」「收尾」锚点行：没有可执行的战斗子步骤
+            self._set_status("任务没有可执行的步骤", FGO["attention"])
+            return
+        self._last_total = int(self._store.get("last_total") or 1)
+        self._last_use_apples = bool(self._store.get("last_use_apples"))
+        self.lastTotalChanged.emit()
+        self.lastUseApplesChanged.emit()
+        self.runDialogRequested.emit()
+
+    # 次数对话框确认后启动 worker（对照 _start_run 的弹窗后段）
+    @Slot(int, bool)
+    def confirmRun(self, count, use_apples):
+        if self._worker is not None or self._task is None:
+            return
+        rows, _ = task_step_view(self._task)
+        if len(rows) <= 2:
+            self._set_status("任务没有可执行的步骤", FGO["attention"])
+            return
+
+        port = self._port_text.strip()
+        if port:
+            try:
+                port_value = int(port)
+            except ValueError:
+                port_value = 0
+            if not 1 <= port_value <= 65535:
+                self._set_status(
+                    "设备端口必须是 1 到 65535 之间的整数",
+                    FGO["attention"],
+                )
+                return
+
+        self._step_model.clear_results()
+        self._store.begin_session(int(count))
+        # 苹果策略写入状态仓：图内苹果点击节点 gate 于 use_apples，
+        # 体力不足收束节点 gate 于 no_apples，两键互斥恒为 1/0
+        self._store.set("use_apples", 1 if use_apples else 0)
+        self._store.set("no_apples", 0 if use_apples else 1)
+        # 记住勾选状态，下次弹窗沿用
+        self._store.set("last_use_apples", use_apples)
+        self._worker = TaskWorker(self._task, int(port) if port else None, store=self._store, parent=self)
+        self._worker.node_step.connect(self._on_node_step)
+        self._worker.skip_consumed.connect(self._on_skip_consumed)
+        self._worker.device_disconnected.connect(self._on_device_disconnected)
+        self._worker.log_message.connect(self._on_log_message)
+        self._worker.finished_run.connect(self._on_finished)
+        self._worker.start()
+
+        self._set_running(True)
+        self._set_status(f"运行中 · 共 {len(rows)} 个步骤", FGO["accent"])
+
+    @Slot()
+    def togglePause(self):
+        worker = self._worker
+        if worker is None:
+            return
+        if worker.is_paused:
+            worker.resume()
+            self._paused = False
+            self._set_status("运行中", FGO["accent"])
+        else:
+            worker.pause()
+            self._paused = True
+            self._set_status("已暂停", FGO["attention"])
+        self.pausedChanged.emit()
+
+    @Slot()
+    def stopRun(self):
+        if self._worker is None:
+            return
+        self._worker.stop()
+        self._set_status("正在停止…", FGO["attention"])
+
+    @Slot()
+    def skipStep(self):
+        if self._worker is None:
+            return
+        self._worker.skip_step()
+        self._set_status("正在跳过当前步骤…", FGO["attention"])
+
+    # ---- worker 信号处理 ----
+
+    def _on_log_message(self, message):
+        self._set_status(message, FGO["gold_text"])
+
+    # 跳过请求已被执行端消费（图已推进或子步骤已跳过）：刷新状态栏，
+    # 否则"正在跳过…"会一直停留到下一次状态变化
+    def _on_skip_consumed(self):
+        self._set_status("运行中", FGO["accent"])
+
+    # store 信号：新一轮周回开始——清空上一轮结果，避免旧状态覆盖堆积
+    def _on_run_started(self, _run):
+        self._step_model.clear_results()
+        self._set_status("运行中", FGO["accent"])
+
+    # store 信号：任意键变更——仅刷新「第 X/Y 轮」前缀
+    def _on_store_changed(self, _key, _value):
+        self.runPrefixChanged.emit()
+
+    # 图执行进度 → 表格行：节点子步骤按映射找到行，高亮运行中的行并
+    # 写入结果列；无子步骤的节点（选助战、结算等）不产生行事件
+    def _on_node_step(self, node, position, status):
+        rows = self._step_rows.get(node)
+        if not rows or not 0 <= position < len(rows):
+            return
+        row = rows[position]
+        if status == "running":
+            self._running_row = row
+            self.runningRowChanged.emit()
+            self._step_model.set_running_row(row)
+            self._step_model.set_result(row, "运行中", FGO["gold_deep"])
+        elif status == "timeout":
+            self._step_model.set_result(row, "超时", FGO["timeout"])
+        elif status == "skipped":
+            self._step_model.set_result(row, "已跳过", FGO["attention"])
+        elif status == "executed":
+            self._step_model.set_result(row, "已执行", FGO["success"])
+        else:
+            self._step_model.set_result(row, "未匹配", FGO["danger"])
+
+    def _on_device_disconnected(self):
+        if self._device_port:
+            self._handle_device_disconnected()
+
+    def _on_finished(self, completed):
+        if self._worker is not None:
+            self._worker.wait()
+            self._worker.deleteLater()
+            self._worker = None
+
+        self._set_running(False)
+        self._running_row = -1
+        self.runningRowChanged.emit()
+        self._step_model.clear_running_row()
+        if completed:
+            if self._store.get("end_reason"):
+                # 体力不足等提前结束的说明已由 worker 写入状态栏（前缀
+                # 「第 X/Y 轮」的 X 在回退剩余轮数后即实际完成轮数），不覆盖
+                pass
+            else:
+                self._set_status("已完成", FGO["success"])
+        else:
+            self._step_model.clear_results()
+            self._set_status("已停止", FGO["danger"])
+
+    # ---- 设备连接 ----
+
+    # 异步连接：阻塞调用发生在 QThreadPool 线程，取代旧
+    # ConnectDialog 的 processEvents() 阻塞 hack
+    @Slot(int)
+    def tryConnect(self, port):
+        if self._connect_state == "connecting":
+            return
+        if not 1 <= int(port) <= 65535:
+            self._connect_state = "failed"
+            self._connect_message = "端口必须是 1 到 65535 之间的整数"
+            self.connectStateChanged.emit()
+            self.connectMessageChanged.emit()
+            return
+        self._connect_state = "connecting"
+        self._connect_message = ""
+        self.connectStateChanged.emit()
+        self.connectMessageChanged.emit()
+        worker = ConnectWorker(int(port))
+        worker.signals.finished.connect(self._on_connect_finished)
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_connect_finished(self, port, ok, message):
+        if ok:
+            self._disconnecting = False
+            self._device_port = port
+            self._initial_port = port
+            self._connect_state = "ok"
+            self._connect_message = ""
+            self.devicePortChanged.emit()
+            self.initialPortChanged.emit()
+            self.connectStateChanged.emit()
+            self.connectMessageChanged.emit()
+            self._start_device_monitor(port)
+            self.connectFinished.emit(True, "")
+        else:
+            self._connect_state = "failed"
+            self._connect_message = message
+            self.connectStateChanged.emit()
+            self.connectMessageChanged.emit()
+            self.connectFinished.emit(False, message)
+
+    def _start_device_monitor(self, port):
+        self._stop_device_monitor()
+        self._device_monitor = DeviceMonitor(port, parent=self)
+        self._device_monitor.disconnected.connect(self._handle_device_disconnected)
+        self._device_monitor.start()
+
+    def _stop_device_monitor(self):
+        if self._device_monitor is None:
+            return
+        self._device_monitor.stop()
+        self._device_monitor.wait()
+        self._device_monitor = None
+
+    # 手动断开（确认对话框通过后）与监控发现断开的统一入口；
+    # 对照 main_window._handle_device_disconnected + closeEvent.shutdown
+    @Slot()
+    def requestDisconnect(self):
+        self._handle_device_disconnected()
+
+    def _handle_device_disconnected(self):
+        if self._disconnecting or self._device_port == 0:
+            return
+        self._disconnecting = True
+        self._stop_device_monitor()
+        self._cancel_running_worker()
+        self._device_port = 0
+        self.devicePortChanged.emit()
+        self._connect_state = "idle"
+        self.connectStateChanged.emit()
+        self.deviceDisconnected.emit()
+
+    # 窗口关闭前停止后台任务并断开 ADB 连接（QML onClosing 调用）
+    @Slot()
+    def shutdown(self):
+        worker = self._worker
+        if worker is not None:
+            worker.stop()
+            worker.wait()
+        self._stop_device_monitor()
+        if self._device_port:
+            try:
+                disconnect_device(self._device_port)
+            except (ValueError, OSError):
+                pass
+
+    # ---- 状态 ----
+
+    def _set_status(self, text, color=None):
+        self._status_text = text
+        self._status_color = str(color) if color else ""
+        self.statusTextChanged.emit()
+        self.statusColorChanged.emit()
+
+    def _set_task_selected(self, selected):
+        self._task_selected = selected
+        self.taskSelectedChanged.emit()
+        self.taskTitleChanged.emit()
+        self.taskMetaChanged.emit()
+        self.taskDescChanged.emit()
+
+
+__all__ = ["AppController"]

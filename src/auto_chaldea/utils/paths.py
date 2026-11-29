@@ -10,6 +10,8 @@ TEMPLATE_DIR = ASSETS_DIR / "template"
 TASK_DIR = ASSETS_DIR / "task"
 QSS_DIR = ASSETS_DIR / "qss"
 APP_QSS = QSS_DIR / "app.qss"
+QML_DIR = ASSETS_DIR / "qml"
+QML_MAIN = QML_DIR / "main.qml"
 DATA_DIR = REPO_ROOT / "data"
 SERVANT_DIR = DATA_DIR / "servants"
 
@@ -19,6 +21,8 @@ __all__ = [
     "APP_QSS",
     "ASSETS_DIR",
     "DATA_DIR",
+    "QML_DIR",
+    "QML_MAIN",
     "QSS_DIR",
     "REPO_ROOT",
     "SERVANT_DIR",
