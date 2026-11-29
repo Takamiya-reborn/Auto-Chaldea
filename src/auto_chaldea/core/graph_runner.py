@@ -1,8 +1,9 @@
 # 节点图运行器：节点 = 一个画面（识别 + 动作），next = 有序候选列表。
 # 节点字段与路由规则见 docs/task-yaml.md「节点图任务」一节。
 # store：可选的共享状态仓（鸭子类型，只需 get(key, default) 与
-# decrement(key, by) 两个方法），供 store_gate / store_end 节点字段读写
-# 运行期变量（如剩余周回次数）；使用 end_reason 节点时还需 set(key, value)
+# decrement(key, by) 两个方法），供 store_gate / store_cost / store_end
+# 节点字段读写运行期变量（如剩余周回次数、苹果策略开关）；
+# 使用 end_reason 节点时还需 set(key, value)
 
 import time
 
@@ -258,12 +259,13 @@ def _visit(
     node = nodes[name]
     if not exceeded:
         exec_times[name] = exec_times.get(name, 0) + 1
-        # store_gate 命中即消耗一次状态仓键值（如连续出击命中 = 开启
-        # 下一轮周回），与 exec_times 递增同点执行
-        gate = node.get("store_gate")
-        if gate is not None and store is not None:
-            left = store.decrement(gate, 1)
-            print(f"[graph] node {name!r} consumed store {gate!r}, remaining={left}")
+        # store_cost 命中即消耗一次状态仓键值（如连续出击命中 = 开启
+        # 下一轮周回），与 exec_times 递增同点执行；store_gate 是纯开关，
+        # 命中不消耗（如苹果策略的 use_apples / no_apples）
+        cost = node.get("store_cost")
+        if cost is not None and store is not None:
+            left = store.decrement(cost, 1)
+            print(f"[graph] node {name!r} consumed store {cost!r}, remaining={left}")
     # 收尾阶段标志：命中结算链节点（声明 store_end）进入收尾，此后等待
     # 静默才计时判结束；命中任何其他节点（选助战、战斗、连续出击等）
     # 都离开收尾——阶段由图的走向显式声明，等待循环不做任何推断
@@ -329,12 +331,17 @@ def _scan_candidates(
                 return name, matches, True
             continue
 
-        # store_gate：状态仓键值 < 1（次数耗尽）或无状态仓时视为不存在，
-        # 同帧继续扫描后续候选，路由不受阻
-        gate = node.get("store_gate")
-        if gate is not None and (store is None or _store_value(store, gate) < 1):
-            continue
-        return name, matches, False
+        # store_gate / store_cost：状态仓键值 < 1（次数耗尽）或无状态仓时
+        # 视为不存在，同帧继续扫描后续候选，路由不受阻。两者区别只在命中
+        # 后：store_cost 递减该键（可消耗的次数），store_gate 不动（布尔
+        # 开关，整个会话恒定，如苹果策略）
+        for field in ("store_gate", "store_cost"):
+            gate = node.get(field)
+            if gate is not None and (store is None or _store_value(store, gate) < 1):
+                break
+        else:
+            return name, matches, False
+        continue
     return None
 
 

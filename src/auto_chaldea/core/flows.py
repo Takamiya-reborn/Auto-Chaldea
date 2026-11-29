@@ -73,11 +73,12 @@ def _build_standard_farm(task):
 
     # 连刷次数由 UI 的执行次数输入驱动，存于共享状态仓（remaining = 尚未
     # 开始的轮数）。一次循环的边界：起始 = 选助战命中；结束 = 命中连续出击
-    # （store_gate 消耗一次并回到选助战开启下一轮）或结算画面点完后经
+    # （store_cost 消耗一次并回到选助战开启下一轮）或结算画面点完后经
     # store_end 结束本次图执行。worker 侧 while remaining > 0 决定是否
     # 继续下一轮，因此一轮图执行可覆盖多轮周回。
-    # 苹果策略同样由状态仓驱动：use_apples=1 时苹果点击节点生效
-    # （体力不足弹窗点苹果 + 决定补体力继续）；no_apples=1（不允许用苹果）
+    # 苹果策略同样由状态仓驱动，是会话级开关（store_gate 纯门控，命中不
+    # 消耗）：use_apples=1 时苹果点击节点生效（体力不足弹窗点苹果 + 决定
+    # 补体力继续），同一会话内每次弹窗都能命中；no_apples=1（不允许用苹果）
     # 时只识别弹窗即经 end_reason 正常收束，worker 回退本次消耗的轮数并
     # 上报实际完成轮数。两个键由 UI 在开始执行时写入，互斥
     nodes = {
@@ -137,7 +138,7 @@ def _build_standard_farm(task):
             # 选择窗，由苹果节点接管
             "连续出击": {
                 "template": _T_CONTINUOUS,
-                "store_gate": "remaining",
+                "store_cost": "remaining",
                 "next": ["选助战", *_apple_nodes()],
                 "_phase": "收尾",
             },
@@ -154,7 +155,9 @@ def _apple_nodes():
 
 # 苹果节点定义：允许苹果（use_apples）→ 识别到弹窗点苹果（节点 action
 # 默认点击）后子步骤点决定补体力，回选助战继续本轮；不允许（no_apples）
-# → 只识别弹窗不点击，经 end_reason 正常收束本次图执行
+# → 只识别弹窗不点击，经 end_reason 正常收束本次图执行。
+# store_gate 是会话级纯开关（命中不消耗）：同一会话内每次体力不足弹窗
+# 都能再次命中，不会像消耗键那样用一次就失效
 def _apple_node_map():
     confirm_steps = [{"template": _T_CONFIRM}]
     return {
@@ -326,9 +329,7 @@ def _skill_steps(skill, troop):
         # 时任一命中，与 target 列表语义一致。名字可带 N号位 前缀指定副本
         ref, position = _split_position_prefix(str(skill["skill"]))
         resolved = servants.resolve_skill(ref)
-        zone = _troop_zone(
-            resolved["servant"], position, troop, skill["skill"]
-        )
+        zone = _troop_zone(resolved["servant"], position, troop, skill["skill"])
         if len(resolved["templates"]) == 1:
             step["template"] = resolved["templates"][0]
         else:
