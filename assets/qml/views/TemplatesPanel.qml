@@ -1,12 +1,22 @@
 import QtQuick
+import ".."
 import "../components"
 
-// 侧栏模板库面板（views/templates_panel.py 的 QML 版）。
-// 阶段 2 骨架：只搭面板框架，卡片树在阶段 3 接入
+// 侧栏模板库面板：目录树展示 assets/template 下的模板图像
+// （views/templates_panel.py 的 QML 版）
 SidePanel {
     title: "模板库"
     refreshVisible: true
-    refreshTooltip: "重新扫描模板"
 
     onRefreshRequested: App.refreshTemplates()
+
+    CardTree {
+        anchors.fill: parent
+        model: App.templateModel
+        rootPath: App.templateRoot
+
+        onNodeSelected: (path, relpath) => App.selectTemplate(path)
+        onRevealRequested: (path, kind) => App.revealPath(
+            path, kind === "dir", App.templateRoot)
+    }
 }

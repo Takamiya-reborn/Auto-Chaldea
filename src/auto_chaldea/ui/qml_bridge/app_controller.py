@@ -55,6 +55,7 @@ class AppController(QObject):
     connectStateChanged = Signal()
     connectMessageChanged = Signal()
     taskSelectedChanged = Signal()
+    selectedTaskPathChanged = Signal()
     taskTitleChanged = Signal()
     taskMetaChanged = Signal()
     taskDescChanged = Signal()
@@ -100,6 +101,7 @@ class AppController(QObject):
         self._connect_message = ""
 
         self._task_selected = False
+        self._selected_task_path = ""
         self._task_title = ""
         self._task_meta = ""
         self._task_desc = ""
@@ -130,6 +132,15 @@ class AppController(QObject):
     def initialPort(self):
         return self._initial_port
 
+    # 树空白处右键 → 在资源管理器中打开根目录
+    @Property(str, constant=True)
+    def taskRoot(self):
+        return str(TASK_DIR)
+
+    @Property(str, constant=True)
+    def templateRoot(self):
+        return str(TEMPLATE_DIR)
+
     @Property(str, notify=connectStateChanged)
     def connectState(self):
         return self._connect_state
@@ -153,6 +164,12 @@ class AppController(QObject):
     @Property(bool, notify=taskSelectedChanged)
     def taskSelected(self):
         return self._task_selected
+
+    # 当前选中任务的绝对路径：QML 树用它在 currentRow 之外独立维护
+    # 选中高亮（内置指针手势已关闭）
+    @Property(str, notify=selectedTaskPathChanged)
+    def selectedTaskPath(self):
+        return self._selected_task_path
 
     @Property(str, notify=taskTitleChanged)
     def taskTitle(self):
@@ -254,6 +271,8 @@ class AppController(QObject):
             self._filename = ""
             self._step_rows = {}
             self._row_count = 0
+            self._selected_task_path = ""
+            self.selectedTaskPathChanged.emit()
             self._set_task_selected(False)
             return
 
@@ -271,6 +290,8 @@ class AppController(QObject):
         prerequisite = task.get("prerequisite") or task.get("description")
         self._task_desc = f"执行要求：{prerequisite}" if prerequisite else ""
 
+        self._selected_task_path = str(Path(path))
+        self.selectedTaskPathChanged.emit()
         self._step_model.set_steps(rows)
         self._running_row = -1
         self.runningRowChanged.emit()
@@ -531,6 +552,9 @@ class AppController(QObject):
             self._disconnecting = False
             self._device_port = port
             self._initial_port = port
+            # 端口输入框记录已连接端口（对照 task_detail.set_device_port）
+            self._port_text = str(port)
+            self.portTextChanged.emit()
             self._connect_state = "ok"
             self._connect_message = ""
             self.devicePortChanged.emit()
@@ -575,6 +599,7 @@ class AppController(QObject):
         self.devicePortChanged.emit()
         self._connect_state = "idle"
         self.connectStateChanged.emit()
+        self._set_status("就绪")
         self.deviceDisconnected.emit()
 
     # 窗口关闭前停止后台任务并断开 ADB 连接（QML onClosing 调用）

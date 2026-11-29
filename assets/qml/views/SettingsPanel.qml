@@ -1,4 +1,5 @@
 import QtQuick
+import ".."
 import "../components"
 
 // 设置占位面板（views/settings_panel.py 的 QML 版）

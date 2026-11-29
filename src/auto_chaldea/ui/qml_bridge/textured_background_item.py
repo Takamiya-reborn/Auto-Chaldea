@@ -14,8 +14,9 @@ class TexturedBackgroundItem(QQuickPaintedItem):
         self._bg_cache = None
 
     def paint(self, painter):
-        width = round(self.width)
-        height = round(self.height)
+        # 注意：PySide6 的 QQuickItem.width/height 是方法而非属性
+        width = round(self.width())
+        height = round(self.height())
         if width <= 0 or height <= 0:
             return
         size = (width, height)
@@ -23,7 +24,7 @@ class TexturedBackgroundItem(QQuickPaintedItem):
             self._bg_cache = (size, *_build_layers(*size))
         _paint_layers(
             painter,
-            QRectF(0, 0, self.width, self.height),
+            QRectF(0, 0, width, height),
             facets=self._bg_cache[1],
             streaks=self._bg_cache[2],
             grid=self._bg_cache[3],

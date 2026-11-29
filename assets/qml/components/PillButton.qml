@@ -18,7 +18,7 @@ AbstractButton {
 
     // 视觉矩形四周各留 6px 给投影扩散
     implicitHeight: 46
-    implicitWidth: contentRow.implicitWidth + 40
+    implicitWidth: contentItem.implicitWidth + 40
     scale: pressed ? 0.96 : 1.0
 
     Behavior on scale {
@@ -28,24 +28,32 @@ AbstractButton {
         }
     }
 
-    contentItem: Row {
-        id: contentRow
-        anchors.centerIn: parent
-        spacing: 6
+    // contentItem 由 Control 接管布局（不能直接挂 anchors），外面包一层
+    // Item 填满可用区，Row 在其中居中——否则内容会偏到按钮左缘外
+    contentItem: Item {
+        implicitWidth: contentRow.implicitWidth
+        implicitHeight: contentRow.implicitHeight
 
-        Text {
-            visible: control.glyph !== ""
-            text: control.glyph
-            font.family: Icons.family
-            font.pixelSize: control.glyphPixelSize
-            color: control.enabled ? Theme.textOnCream : Theme.disabledText
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            text: control.text
-            font: control.font
-            color: control.enabled ? Theme.textOnCream : Theme.disabledText
-            anchors.verticalCenter: parent.verticalCenter
+        Row {
+            id: contentRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            Text {
+                visible: control.glyph !== ""
+                text: control.glyph
+                font.family: Icons.family
+                font.pixelSize: control.glyphPixelSize
+                color: control.enabled ? Theme.textOnCream : Theme.disabledText
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                text: control.text
+                font: control.font
+                renderType: Text.NativeRendering
+                color: control.enabled ? Theme.textOnCream : Theme.disabledText
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
     }
 

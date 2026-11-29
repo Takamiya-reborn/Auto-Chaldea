@@ -13,7 +13,8 @@ Rectangle {
     signal panelRequested(int index)
     signal disconnectRequested()
 
-    property int checkedIndex: -1
+    // 默认选中任务面板（启动即任务页，对照旧版 set_checked(PANEL_TASKS)）
+    property int checkedIndex: 0
 
     width: 74
     color: Theme.panelVeil
@@ -37,21 +38,6 @@ Rectangle {
         implicitWidth: 74
         implicitHeight: 76
 
-        // 悬停背景：右缘圆角（QSS border-top/bottom-right-radius: 8px）
-        Rectangle {
-            anchors.fill: parent
-            radius: 8
-            // 只圆化右侧两角：左侧用直角矩形盖住圆角
-            color: buttonHover.hovered ? Theme.hoverVeil : "transparent"
-            Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: 8
-                color: parent.color
-            }
-        }
-
         // 选中指示条（QSS border-left: 3px solid #dac254）
         Rectangle {
             visible: bar.checkedIndex === button.index
@@ -74,6 +60,7 @@ Rectangle {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 5
             text: button.label
+            renderType: Text.NativeRendering
             font.family: Theme.fontFamily
             font.pixelSize: 11
             font.bold: true
@@ -84,7 +71,6 @@ Rectangle {
             onTapped: bar.panelRequested(button.index)
         }
         HoverHandler {
-            id: buttonHover
             cursorShape: Qt.PointingHandCursor
         }
     }

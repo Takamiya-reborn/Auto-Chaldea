@@ -10,35 +10,59 @@ import qtawesome  # noqa: F401  QML 直接复用其分发的 FA6 字体文件
 
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
+from PySide6.QtQuickControls2 import QQuickStyle
 
 from auto_chaldea.ui.qml_bridge.app_controller import AppController
 from auto_chaldea.ui.qml_bridge.textured_background_item import TexturedBackgroundItem
-from auto_chaldea.utils.paths import QML_MAIN
+from auto_chaldea.utils.paths import QML_CONNECT, QML_MAIN
 
 
-# qtawesome 自带的 FontAwesome6 Solid 字体，QML 里以 FontLoader 加载
-def _fa6_font_url():
+# 把 qtawesome 分发的 FontAwesome6 Solid 字体注册进 QFontDatabase，
+# QML 侧 Icons 单例以 family 名 "Font Awesome 6 Free Solid" 直接引用。
+# 字体注册必须发生在 engine.load 之前
+def _register_fa6_font():
     fonts_dir = Path(qtawesome.__file__).resolve().parent / "fonts"
-    matches = sorted(fonts_dir.glob("fontawesome6-solid-webfont-*.ttf"))
-    if not matches:
-        return QUrl()
-    return QUrl.fromLocalFile(str(matches[0]))
+    for match in sorted(fonts_dir.glob("fontawesome6-solid-webfont-*.ttf")):
+        QFontDatabase.addApplicationFont(str(match))
+        return
 
 
-# QML 界面入口：构造 engine、注册门面与自绘类型后进入事件循环。
-# QML 文件从文件系统加载（paths.QML_MAIN），不走 .qrc；Nuitka 靠
-# --include-data-dir=assets=assets 打包
+# QML 界面入口：两阶段加载（对照旧版先弹 ConnectDialog 的流程）——
+# 先加载连接窗口，连接成功后再加载主窗口。每个都是根 Window（嵌套
+# Window 在父窗口隐藏时不显示）。QML 文件从文件系统加载，不走 .qrc；
+# Nuitka 靠 --include-data-dir=assets=assets 打包
 def start_qml_app(app) -> int:
+    # 全部控件自绘定制（ScrollBar/Dialog background 等），
+    # Windows 默认 native 样式不支持 customization，必须显式 Basic
+    QQuickStyle.setStyle("Basic")
+    _register_fa6_font()
     controller = AppController()
     engine = QQmlApplicationEngine()
+    # controller / engine 挂到 app 属性上保活：Python 局部引用一旦被
+    # 回收，上下文属性 App 会变 null（绑定重估时报 Cannot read
+    # property '...' of null）；与 theme.py 保存投影过滤器同一手法
+    app.setProperty("qmlController", controller)
+    app.setProperty("qmlEngine", engine)
     qmlRegisterType(TexturedBackgroundItem, "AutoChaldea", 1, 0, "TexturedBackground")
     engine.rootContext().setContextProperty("App", controller)
-    engine.rootContext().setContextProperty("IconFontUrl", _fa6_font_url())
-    engine.load(str(QML_MAIN))
+
+    def _load_main(ok, _message):
+        # 连接成功后加载主窗口（根 Window，visible 绑定此时为 true）
+        if ok:
+            engine.load(str(QML_MAIN))
+            if not engine.rootObjects():
+                raise RuntimeError("main.qml 加载失败，请检查 assets/qml 目录")
+
+    controller.connectFinished.connect(_load_main)
+
+    engine.load(str(QML_CONNECT))
     if not engine.rootObjects():
-        raise RuntimeError("main.qml 加载失败，请检查 assets/qml 目录")
+        raise RuntimeError("connect_window.qml 加载失败，请检查 assets/qml 目录")
+    # controller 挂到 engine 名下且在窗口之后销毁：engine 析构按子对象
+    # 顺序进行，controller 后建后删，退出阶段绑定重估时 App 不会变 null
+    controller.setParent(engine)
     return app.exec()
 
 

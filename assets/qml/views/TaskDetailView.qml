@@ -1,13 +1,15 @@
 import QtQuick
+import ".."
 import "../components"
 
-// 右侧任务详情区域（views/task_detail.py 的 QML 版）。
-// 阶段 2 骨架：空状态页；标题/表格/操作栏在阶段 3、4 接入
+// 右侧任务详情区域：描述、步骤表格和执行控制
+// （views/task_detail.py 的 QML 版）
 Item {
     id: detail
 
-    // 空状态：图标 + 提示（对照 _build_empty_page）
+    // ---- 空状态页 ----
     Column {
+        visible: !App.taskSelected
         anchors.centerIn: parent
         spacing: 12
 
@@ -16,7 +18,7 @@ Item {
             text: Icons.tasks
             font.family: Icons.family
             font.pixelSize: 56
-            color: Theme.borderStrong
+            color: Theme.goldText
         }
 
         OutlinedText {
@@ -31,6 +33,80 @@ Item {
             text: "从左侧任务列表中选择一个任务查看详情"
             font.pixelSize: Theme.fontPx
             font.weight: Font.Medium
+        }
+    }
+
+    // ---- 详情页 ----
+    Column {
+        visible: App.taskSelected
+        anchors.fill: parent
+        anchors.margins: 20
+        spacing: 12
+
+        OutlinedText {
+            id: titleLabel
+            text: App.taskTitle
+            font.pixelSize: 18
+            font.weight: Font.ExtraBold
+        }
+
+        OutlinedText {
+            id: metaLabel
+            text: App.taskMeta
+            font.pixelSize: Theme.headerPx
+        }
+
+        OutlinedText {
+            id: descLabel
+            visible: App.taskDesc !== ""
+            text: App.taskDesc
+            font.pixelSize: Theme.fontPx
+            width: parent.width
+            wrapMode: Text.WordWrap
+        }
+
+        StepTable {
+            width: parent.width
+            height: parent.height - titleLabel.height - metaLabel.height
+                    - (descLabel.visible ? descLabel.height : 0)
+                    - actionBar.height - 3 * 12
+        }
+
+        // ---- 操作栏：状态 + 执行 / 暂停 / 下一步 / 停止 ----
+        Row {
+            id: actionBar
+            width: parent.width
+            spacing: 10
+
+            StatusLabel {
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Item { width: 4; height: 1 }
+
+            PillButton {
+                text: "执行"
+                glyph: Icons.play
+                enabled: !App.running
+                onClicked: App.requestRun()
+            }
+            PillButton {
+                text: App.pauseLabel
+                glyph: App.paused ? Icons.play : Icons.pause
+                enabled: App.running
+                onClicked: App.togglePause()
+            }
+            PillButton {
+                text: "下一步"
+                glyph: Icons.next
+                enabled: App.running
+                onClicked: App.skipStep()
+            }
+            PillButton {
+                text: "停止"
+                glyph: Icons.stop
+                enabled: App.running
+                onClicked: App.stopRun()
+            }
         }
     }
 }

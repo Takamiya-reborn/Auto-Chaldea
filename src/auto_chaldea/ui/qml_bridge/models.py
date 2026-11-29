@@ -35,12 +35,14 @@ class _Node:
 # ---- 任务树：assets/task 下的目录与 YAML 文件 ----
 
 class TaskTreeModel(QAbstractItemModel):
+    # roles 与 TemplateTreeModel 完全一致，QML 侧 delegate 通用
     _ROLES = {
         _ROLE_BASE + 0: b"name",
         _ROLE_BASE + 1: b"kind",
         _ROLE_BASE + 2: b"path",
         _ROLE_BASE + 3: b"relpath",
-        _ROLE_BASE + 4: b"tooltip",
+        _ROLE_BASE + 4: b"imagePath",
+        _ROLE_BASE + 5: b"tooltip",
     }
 
     def __init__(self, root_dir, parent=None):
@@ -128,6 +130,8 @@ class TaskTreeModel(QAbstractItemModel):
         if offset == 3:
             return node.relpath
         if offset == 4:
+            return node.image_path
+        if offset == 5:
             return node.tooltip
         return None
 
@@ -135,12 +139,14 @@ class TaskTreeModel(QAbstractItemModel):
 # ---- 模板树：assets/template 下的目录与 PNG 图像 ----
 
 class TemplateTreeModel(QAbstractItemModel):
+    # roles 与 TaskTreeModel 完全一致，QML 侧 delegate 通用
     _ROLES = {
         _ROLE_BASE + 0: b"name",
         _ROLE_BASE + 1: b"kind",
         _ROLE_BASE + 2: b"path",
-        _ROLE_BASE + 3: b"imagePath",
-        _ROLE_BASE + 4: b"tooltip",
+        _ROLE_BASE + 3: b"relpath",
+        _ROLE_BASE + 4: b"imagePath",
+        _ROLE_BASE + 5: b"tooltip",
     }
 
     def __init__(self, root_dir, parent=None):
@@ -231,8 +237,10 @@ class TemplateTreeModel(QAbstractItemModel):
         if offset == 2:
             return node.path
         if offset == 3:
-            return node.image_path
+            return node.relpath
         if offset == 4:
+            return node.image_path
+        if offset == 5:
             return node.tooltip
         return None
 
@@ -289,22 +297,28 @@ class StepTableModel(QAbstractListModel):
             return item["running"]
         return None
 
-    # 整表重建（切换任务时）；rows 为 task_step_view 的行 dict 列表
+    # 整表重建（切换任务时）；rows 为 task_step_view 的行 dict 列表。
+    # 区域默认「全屏」、点击步骤显示「点击」、结果列初始「—」，均对照
+    # 旧 TaskStepTable.set_steps
     def set_steps(self, rows):
         self.beginResetModel()
-        self._rows = [
-            {
-                "num": index + 1,
-                "stepName": row.get("template", ""),
-                "indexText": row.get("index", ""),
-                "region": row.get("region", ""),
-                "mode": row.get("mode", ""),
-                "resultText": "",
-                "resultColor": "",
-                "running": False,
-            }
-            for index, row in enumerate(rows)
-        ]
+        self._rows = []
+        for index, row in enumerate(rows):
+            region = row.get("region") or "全屏"
+            # 命名坐标点解析出的固定点击步骤没有识别模式，显示为"点击"
+            mode = "点击" if "click" in row else (row.get("mode") or "single")
+            self._rows.append(
+                {
+                    "num": index + 1,
+                    "stepName": str(row.get("template", "")),
+                    "indexText": str(row.get("index", 0)),
+                    "region": str(region),
+                    "mode": str(mode),
+                    "resultText": "—",
+                    "resultColor": "#8a97b5",  # 奶油底上的弱化藏青
+                    "running": False,
+                }
+            )
         self.endResetModel()
 
     def setData(self, index, value, role=Qt.EditRole):  # noqa: N802 - Qt 命名
@@ -339,8 +353,10 @@ class StepTableModel(QAbstractListModel):
 
     def clear_results(self):
         for index, item in enumerate(self._rows):
-            if item["resultText"] or item["resultColor"] or item["running"]:
-                item["resultText"] = ""
-                item["resultColor"] = ""
+            if item["running"]:
                 item["running"] = False
+                self._touch(index)
+            if item["resultText"] != "—" or item["resultColor"] != "#8a97b5":
+                item["resultText"] = "—"
+                item["resultColor"] = "#8a97b5"
                 self._touch(index)

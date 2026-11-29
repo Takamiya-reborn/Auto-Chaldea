@@ -11,6 +11,7 @@ TASK_DIR = ASSETS_DIR / "task"
 QSS_DIR = ASSETS_DIR / "qss"
 APP_QSS = QSS_DIR / "app.qss"
 QML_DIR = ASSETS_DIR / "qml"
+QML_CONNECT = QML_DIR / "connect_window.qml"
 QML_MAIN = QML_DIR / "main.qml"
 DATA_DIR = REPO_ROOT / "data"
 SERVANT_DIR = DATA_DIR / "servants"
@@ -21,6 +22,7 @@ __all__ = [
     "APP_QSS",
     "ASSETS_DIR",
     "DATA_DIR",
+    "QML_CONNECT",
     "QML_DIR",
     "QML_MAIN",
     "QSS_DIR",

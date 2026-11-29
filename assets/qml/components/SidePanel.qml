@@ -9,7 +9,6 @@ Rectangle {
 
     property string title: ""
     property bool refreshVisible: false
-    property string refreshTooltip: "刷新"
     signal refreshRequested()
 
     default property alias content: contentHost.data
@@ -74,9 +73,6 @@ Rectangle {
                 id: refreshHover
                 cursorShape: Qt.PointingHandCursor
             }
-            ToolTip.visible: refreshHover.hovered
-            ToolTip.text: panel.refreshTooltip
-            ToolTip.delay: 500
         }
     }
 

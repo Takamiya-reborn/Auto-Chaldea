@@ -1,0 +1,263 @@
+import QtQuick
+import QtQuick.Controls
+import ".."
+
+// FGO 奶油底步骤表：6 列（#/步骤/匹配序号/区域/模式/结果）
+// （widgets/task_table.py 的 QML 版）。
+// 数据模型为单列行模型（QAbstractListModel columnCount=1），整行一个
+// delegate，行内按固定偏移排 6 个文本区；整行琥珀金高亮 / 隔行奶油底
+// 在 delegate 上实现，与旧表 SelectRows 语义一致。
+// 滚动条完全独立于表格外（对照旧 ScrollBox：视图 | 滚动条并排，双向
+// 同步），手柄不再与表格边框重叠
+Item {
+    id: tableHost
+
+    // 同步守卫：防止 视图→手柄→视图 的回环
+    property bool _syncing: false
+    // 滚动条与表格的间距（对照旧 ScrollBox spacing 4）
+    readonly property int barGap: 4
+    readonly property int barWidth: 20
+
+    Rectangle {
+        id: tableFrame
+
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: parent.width - tableHost.barWidth - tableHost.barGap - 6
+
+        // 数据来自 App.stepModel（StepTableModel）
+        color: Theme.creamTop
+        border.width: 1
+        border.color: Theme.goldBorder
+        radius: 6
+        clip: true
+
+        // 列布局（对照旧表 ResizeToContents + 第 1 列 Stretch 的量级）
+        readonly property int colNum: 36
+        readonly property int colIndex: 84
+        readonly property int colRegion: 84
+        readonly property int colMode: 64
+        readonly property int colResult: 84
+        readonly property real rowWidth: tableFrame.width
+            - 2 * tableFrame.border.width
+        readonly property real colStep: tableFrame.rowWidth
+            - colNum - colIndex - colRegion - colMode - colResult
+
+        // 表头：藏青底金字（对照 QSS QHeaderView::section）
+        Row {
+            id: header
+
+            x: 1
+            y: 1
+            width: tableFrame.rowWidth
+            height: 30
+
+            component HeaderCell: Rectangle {
+                property string label: ""
+                color: Theme.overlay
+                height: 30
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 2
+                    color: Theme.goldBorder
+                }
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    width: 1
+                    color: Theme.border
+                }
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignLeft
+                    text: parent.label
+                    renderType: Text.NativeRendering
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.treePx
+                    font.bold: true
+                    color: Theme.goldText
+                    elide: Text.ElideRight
+                }
+            }
+
+            HeaderCell { width: tableFrame.colNum; label: "#" }
+            HeaderCell { width: tableFrame.colStep; label: "步骤" }
+            HeaderCell { width: tableFrame.colIndex; label: "匹配序号" }
+            HeaderCell { width: tableFrame.colRegion; label: "区域" }
+            HeaderCell { width: tableFrame.colMode; label: "模式" }
+            HeaderCell { width: tableFrame.colResult; label: "结果" }
+        }
+
+        TableView {
+            id: table
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.top: header.bottom
+            clip: true
+            model: App.stepModel
+            boundsBehavior: Flickable.StopAtBounds
+
+            rowHeightProvider: () => 28
+            columnWidthProvider: () => tableFrame.rowWidth
+
+            delegate: Rectangle {
+                id: rowDelegate
+
+                required property int row
+                required property int num
+                required property string stepName
+                required property string indexText
+                required property string region
+                required property string mode
+                required property string resultText
+                required property string resultColor
+                required property bool running
+
+                // 隔行奶油色；执行中整行琥珀金
+                color: rowDelegate.running ? Theme.attention
+                    : rowDelegate.row % 2 === 0 ? "#f7f2e4" : "#efe7d2"
+
+                // 行内 6 个文本区：num / step / index / region / mode / result
+                component CellText: Text {
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    renderType: Text.NativeRendering
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.treePx
+                }
+
+                CellText {
+                    x: 0
+                    width: tableFrame.colNum
+                    horizontalAlignment: Text.AlignHCenter
+                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
+                    font.bold: rowDelegate.running
+                    text: rowDelegate.num
+                }
+                CellText {
+                    x: tableFrame.colNum
+                    width: tableFrame.colStep
+                    horizontalAlignment: Text.AlignLeft
+                    leftPadding: 8
+                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
+                    font.bold: rowDelegate.running
+                    text: rowDelegate.stepName
+                }
+                CellText {
+                    x: tableFrame.colNum + tableFrame.colStep
+                    width: tableFrame.colIndex
+                    horizontalAlignment: Text.AlignHCenter
+                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
+                    font.bold: rowDelegate.running
+                    text: rowDelegate.indexText
+                }
+                CellText {
+                    x: tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex
+                    width: tableFrame.colRegion
+                    horizontalAlignment: Text.AlignHCenter
+                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
+                    font.bold: rowDelegate.running
+                    text: rowDelegate.region
+                }
+                CellText {
+                    x: tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex
+                        + tableFrame.colRegion
+                    width: tableFrame.colMode
+                    horizontalAlignment: Text.AlignHCenter
+                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
+                    font.bold: rowDelegate.running
+                    text: rowDelegate.mode
+                }
+                CellText {
+                    x: tableFrame.rowWidth - tableFrame.colResult
+                    width: tableFrame.colResult
+                    horizontalAlignment: Text.AlignHCenter
+                    // 结果列：高亮期间转藏青（对照 set_running_row），常规弱化灰
+                    color: rowDelegate.running ? Theme.textOnCream
+                        : rowDelegate.resultColor
+                    font.bold: rowDelegate.running
+                    text: rowDelegate.resultText
+                }
+
+                // 列分隔线（浅网格，压在文本区之间）
+                Repeater {
+                    model: [tableFrame.colNum,
+                            tableFrame.colNum + tableFrame.colStep,
+                            tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex,
+                            tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex
+                                + tableFrame.colRegion,
+                            tableFrame.rowWidth - tableFrame.colResult]
+
+                    Rectangle {
+                        required property int index
+                        required property real modelData
+                        x: modelData
+                        y: 0
+                        width: 1
+                        height: parent.height
+                        color: rowDelegate.running ? "transparent" : "#55ddd2b8"
+                    }
+                }
+
+                // 底部横向网格线
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: rowDelegate.running ? "transparent" : "#ddd2b8"
+                }
+            }
+
+            // 视图 → 独立滚动条
+            onContentYChanged: {
+                if (tableHost._syncing || table.contentHeight <= table.height) {
+                    return
+                }
+                tableHost._syncing = true
+                bar.position = table.contentY
+                    / (table.contentHeight - table.height)
+                tableHost._syncing = false
+            }
+        }
+    }
+
+    // 独立滚动条：在表格框之外（对照旧 ScrollBox 的外挂六边形条）。
+    // 拖动 → 视图；视图滚动 → 手柄（table.onContentYChanged），守卫防回环
+    HexScrollBar {
+        id: bar
+
+        anchors.right: parent.right
+        anchors.rightMargin: 6
+        anchors.top: tableFrame.top
+        anchors.bottom: tableFrame.bottom
+        width: tableHost.barWidth
+
+        // 手柄长度 = 可视比例（视图方向只读，声明式绑定）
+        size: table.contentHeight > 0
+            ? Math.min(1, table.height / table.contentHeight) : 1
+
+        onPositionChanged: {
+            if (tableHost._syncing) {
+                return
+            }
+            const travel = table.contentHeight - table.height
+            if (travel > 0) {
+                tableHost._syncing = true
+                table.contentY = position * travel
+                tableHost._syncing = false
+            }
+        }
+    }
+}
