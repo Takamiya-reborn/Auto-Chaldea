@@ -23,6 +23,6 @@ turns:
       - skill: 学姐/2
       - skill: 学姐/3
     cards:
-      - buster
       - np: [第七圣典·断罪死, 原理血戒·断头台]
+      - buster
       - buster

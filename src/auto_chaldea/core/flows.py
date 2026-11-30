@@ -270,6 +270,9 @@ def _battle_steps(battle, troop):
                 templates = list(dict.fromkeys(templates))
                 np_step = {
                     "template": ",".join(templates),
+                    # 候选再多语义上仍是一次宝具点击：表格固定显示「宝」，
+                    # 不走 _step_label 的逐段翻译（那会把每个候选都译成 宝/宝…）
+                    "_label": "宝",
                     "step_interval": _CARD_STEP_INTERVAL,
                 }
                 if len(templates) > 1:

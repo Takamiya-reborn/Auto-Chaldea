@@ -150,7 +150,7 @@ Window {
                     text: modelData + " 轮"
                     implicitWidth: (parent.width - 30) / 4
                     implicitHeight: 32
-                    onClicked: dialog.count = dialog.modelData
+                    onClicked: dialog.count = modelData
                 }
             }
         }

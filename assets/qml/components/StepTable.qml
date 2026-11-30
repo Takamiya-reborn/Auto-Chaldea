@@ -44,7 +44,25 @@ Item {
         readonly property real colStep: tableFrame.rowWidth
             - colNum - colIndex - colRegion - colMode - colResult
 
-        // 表头：藏青底金字（对照 QSS QHeaderView::section）
+        // 表头：藏青底金字（对照 QSS QHeaderView::section）。
+        // 底色单独画：radius 6 圆出上角、下半用方块补齐（只圆上角），
+        // 让头部贴合外框圆角；HeaderCell 自身透明，只画分隔线与文字
+        Rectangle {
+            x: 1
+            y: 1
+            width: tableFrame.rowWidth
+            height: 30
+            radius: 6
+            color: Theme.overlay
+        }
+        Rectangle {
+            x: 1
+            y: 16
+            width: tableFrame.rowWidth
+            height: 15
+            color: Theme.overlay
+        }
+
         Row {
             id: header
 
@@ -55,7 +73,9 @@ Item {
 
             component HeaderCell: Rectangle {
                 property string label: ""
-                color: Theme.overlay
+                // 最右格贴近外框金边，再画分隔线会形成双边（看似外描边）
+                property bool showRightLine: true
+                color: "transparent"
                 height: 30
                 Rectangle {
                     anchors.left: parent.left
@@ -65,6 +85,7 @@ Item {
                     color: Theme.goldBorder
                 }
                 Rectangle {
+                    visible: parent.showRightLine
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.right: parent.right
@@ -76,7 +97,7 @@ Item {
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
                     verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: Text.AlignLeft
+                    horizontalAlignment: Text.AlignHCenter
                     text: parent.label
                     renderType: Text.NativeRendering
                     font.family: Theme.fontFamily
@@ -92,7 +113,7 @@ Item {
             HeaderCell { width: tableFrame.colIndex; label: "匹配序号" }
             HeaderCell { width: tableFrame.colRegion; label: "区域" }
             HeaderCell { width: tableFrame.colMode; label: "模式" }
-            HeaderCell { width: tableFrame.colResult; label: "结果" }
+            HeaderCell { width: tableFrame.colResult; label: "结果"; showRightLine: false }
         }
 
         TableView {
@@ -100,9 +121,12 @@ Item {
 
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
             anchors.top: header.bottom
+            anchors.bottom: parent.bottom
             clip: true
+            // 底部留 6px：行背景是方角，直填到框底会从圆角处探出去；
+            // 让外框的奶油底（= 偶数行同色）接管圆角区域
+            anchors.bottomMargin: 6
             model: App.stepModel
             // 只允许快滑/滚轮越界回弹（手柄随之弹性压扁），鼠标拖拽硬停——
             // 不用默认 DragAndDrop，那会让拖拽把整个内容区随意拉出空白
@@ -227,7 +251,7 @@ Item {
             // (1-size) 才能覆盖全程。弹性越界期间 contentY 短暂越出
             // [0, travel]，position 有意随之越界：Qt 的 visualArea() 会把
             // 手柄压扁再弹回，即列表侧同款"手柄弹性"效果，不做钳制
-            onContentYChanged: {
+            function syncBar() {
                 if (tableHost._syncing || table.contentHeight <= table.height) {
                     return
                 }
@@ -236,6 +260,14 @@ Item {
                     / (table.contentHeight - table.height) * (1 - bar.size)
                 tableHost._syncing = false
             }
+            // 除 contentY 外还要盯 contentHeight/height：TableView 的
+            // contentHeight 是随行加载滚动更新的估算值，重建时会瞬时
+            // 塌缩；若最后一次 contentY 变化落在塌缩窗口里会被上方
+            // 守卫跳过，之后 contentHeight 恢复而 contentY 不再变化，
+            // 手柄就永远停在中途（滚不到头的假象）
+            onContentYChanged: syncBar()
+            onContentHeightChanged: syncBar()
+            onHeightChanged: syncBar()
         }
     }
 

@@ -65,14 +65,14 @@ def _label_part(part):
     if not key:
         return key
     if key.startswith("技能池/skill_"):
-        return f"技能{key[len('技能池/skill_'):]}"
+        return f"技能{key[len('技能池/skill_') :]}"
     if key == "基本/御主技能":
         return "御主技能"
     match = re.fullmatch(r"(?i)master([1-3])", key)
     if match:
         return f"御主技能{match.group(1)}"
     if key.startswith("角色池/"):
-        return key[len("角色池/"):]
+        return key[len("角色池/") :]
     colors = {"基本/buster": "红", "基本/quick": "绿", "基本/arts": "蓝"}
     if key in colors:
         return colors[key]
@@ -83,11 +83,17 @@ def _label_part(part):
     return key
 
 
-# template 字段 → 表格友好名；multi 模式的逗号列表逐段翻译后以 "/" 连接
+# template 字段 → 表格友好名；multi 模式的逗号列表逐段翻译后以 "/" 连接。
+# 候选凑齐红绿蓝三色即语义上的「任意卡都行」（multi 取最先命中的一张），
+# 不再逐色罗列
+_CARD_COLORS = {"红", "绿", "蓝"}
+
+
 def _step_label(template):
-    return "/".join(
-        _label_part(part) for part in str(template).split(",") if part.strip()
-    )
+    parts = [_label_part(part) for part in str(template).split(",") if part.strip()]
+    if set(parts) == _CARD_COLORS:
+        return "任意"
+    return "/".join(parts)
 
 
 # 图任务（flow 展开后或手写 nodes）→ 表格显示行与节点行号映射。
@@ -119,7 +125,9 @@ def task_step_view(task):
                 row = dict(expanded)
                 # 技能条目展开时带 _label（角色/技能号），表格优先显示；
                 # 其余按模板路径翻译友好名
-                row["template"] = expanded.get("_label") or _step_label(expanded.get("template"))
+                row["template"] = expanded.get("_label") or _step_label(
+                    expanded.get("template")
+                )
                 rows.append(row)
                 node_spans.append(offset)
                 offset += 1

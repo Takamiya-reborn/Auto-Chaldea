@@ -11,6 +11,8 @@ Item {
     property alias model: tree.model
     // 空白处右键 / 非文件节点右键时打开的兜底目录（TASK_DIR 等）
     property string rootPath: ""
+    // 手柄 ⇄ 视图双向同步的防回环守卫（对照 StepTable）
+    property bool _syncing: false
 
     signal revealRequested(string path, string kind)
     // 文件行被选中（任务树带 relpath，模板树 relpath 为空）
@@ -46,7 +48,53 @@ Item {
             }
         }
 
-        ScrollBar.vertical: HexScrollBar {}
+        // 视图 → 独立滚动条。手算映射（对照 StepTable）：分母用真实
+        // 行程 contentHeight - height，滚到底 position = 1 - size，手柄
+        // 下缘精确贴轨道底端——绕开 TreeView visibleArea 分数与实际
+        // 行程的偏差（attached 挂法到底会差几个像素）
+        function syncBar() {
+            if (treeScroll._syncing || tree.contentHeight <= tree.height) {
+                return
+            }
+            treeScroll._syncing = true
+            bar.position = tree.contentY
+                / (tree.contentHeight - tree.height) * (1 - bar.size)
+            treeScroll._syncing = false
+        }
+        // 除 contentY 外还要盯 contentHeight/height：估算值重建时会瞬时
+        // 塌缩，最后一次 contentY 变化若落在塌缩窗口里会被守卫跳过，
+        // 手柄就停在中途
+        onContentYChanged: syncBar()
+        onContentHeightChanged: syncBar()
+        onHeightChanged: syncBar()
+    }
+
+    // 独立六边形滚动条：叠在树右侧预留的 32px 槽位上（8 视距 + 20 条
+    // + 4 间隙），与旧 attached 条的摆放一致
+    HexScrollBar {
+        id: bar
+
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+
+        // 手柄长度固定为轨道的 90%（对照 StepTable 语义）；
+        // 内容不满一屏时 size=1，由 HexScrollBar 的 noOverflow 整条隐藏
+        size: tree.contentHeight > tree.height ? 0.9 : 1
+
+        // 拖动手柄 → 视图。position ∈ [0, 1-size]（手柄顶边占比），
+        // 反算滚动比例要除以 (1 - size) 才能覆盖全程
+        onPositionChanged: {
+            if (treeScroll._syncing) {
+                return
+            }
+            const travel = tree.contentHeight - tree.height
+            if (travel > 0 && size < 1) {
+                treeScroll._syncing = true
+                tree.contentY = position / (1 - size) * travel
+                treeScroll._syncing = false
+            }
+        }
     }
 
     Menu {
