@@ -1,11 +1,11 @@
-# QML 版质感背景：QQuickPaintedItem 包装 widgets/textured_background.py
+# QML 版质感背景：QQuickPaintedItem 包装 common/textured_background.py
 # 的既有 QPainter 几何（种子随机 random.Random(2026) 不移植 JS，
-# JS 的 Math.random 不可播种）。阶段 7 删除 widgets 时此模块一并收编。
+# JS 的 Math.random 不可播种）。
 
 from PySide6.QtCore import QRectF
 from PySide6.QtQuick import QQuickPaintedItem
 
-from auto_chaldea.ui.widgets.textured_background import _build_layers, _paint_layers
+from auto_chaldea.ui.common.textured_background import _build_layers, _paint_layers
 
 
 class TexturedBackgroundItem(QQuickPaintedItem):

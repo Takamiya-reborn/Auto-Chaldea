@@ -1,6 +1,5 @@
 # QML 桥接控制器：App 门面对象，QML 只与 App.* 交互。
-# 运行生命周期逻辑逐行对照 views/task_detail.py 移植；设备断开 /
-# 重连语义对照 main_window.py + ui/__init__.py 的旧循环。
+# 由旧 Widgets 版（views/ + main_window.py，已移除）逐行移植而来；
 # runtime 三件套（state / worker / device_monitor）原样复用。
 
 import subprocess
@@ -583,8 +582,7 @@ class AppController(QObject):
         self._device_monitor.wait()
         self._device_monitor = None
 
-    # 手动断开（确认对话框通过后）与监控发现断开的统一入口；
-    # 对照 main_window._handle_device_disconnected + closeEvent.shutdown
+    # 手动断开（确认对话框通过后）与监控发现断开的统一入口
     @Slot()
     def requestDisconnect(self):
         self._handle_device_disconnected()

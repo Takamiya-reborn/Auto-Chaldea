@@ -16,7 +16,7 @@ Rectangle {
     // 默认选中任务面板（启动即任务页，对照旧版 set_checked(PANEL_TASKS)）
     property int checkedIndex: 0
 
-    width: 74
+    width: 84
     color: Theme.panelVeil
 
     // 右缘分隔线
@@ -35,22 +35,14 @@ Rectangle {
         property string glyph
         property string label
 
-        implicitWidth: 74
-        implicitHeight: 76
-
-        // 选中指示条（QSS border-left: 3px solid #dac254）
-        Rectangle {
-            visible: bar.checkedIndex === button.index
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 3
-            color: Theme.pillGold
-        }
+        implicitWidth: 84
+        implicitHeight: 96
 
         ActivityDiamond {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 4
+            // 垂直居中并上移一点，给底部文字留空间
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: -10
             glyph: button.glyph
             lit: bar.checkedIndex === button.index
         }
@@ -79,7 +71,7 @@ Rectangle {
         anchors.fill: parent
         anchors.topMargin: 14
         anchors.bottomMargin: 14
-        spacing: 8
+        spacing: 10
 
         PanelButton {
             index: 0
@@ -100,8 +92,8 @@ Rectangle {
 
         // 断开设备：不参与面板选中
         Item {
-            implicitWidth: 74
-            implicitHeight: 64
+            implicitWidth: 84
+            implicitHeight: 76
             opacity: App.devicePort > 0 ? 1.0 : 0.45
 
             ActivityDiamond {

@@ -21,6 +21,9 @@ $nuitkaArguments = @(
     "--standalone",
     "--windows-console-mode=disable",
     "--enable-plugins=pyside6",
+    # QML 运行时（qmldir、QtQuick/Layouts/Effects 插件 DLL）：插件对
+    # QtQml/QtQuick 的静态检测不可靠，必须显式声明
+    "--include-qt-plugins=qml",
     "--include-data-dir=assets=assets",
     "--include-data-dir=data=data",
     "--include-data-files=assets/platform-tools/adb.exe=assets/platform-tools/adb.exe",

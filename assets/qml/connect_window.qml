@@ -80,7 +80,7 @@ Window {
 
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width
-            height: 40
+            height: 32
             text: connectWindow.portInput
             placeholderText: "例如 5555"
             placeholderTextColor: "#eedb5a"
@@ -143,14 +143,14 @@ Window {
             PillButton {
                 text: connectWindow.connecting ? "连接中…" : "连接"
                 implicitWidth: (parent.width - 14) / 2
-                implicitHeight: 38
+                implicitHeight: 46
                 enabled: !connectWindow.connecting
                 onClicked: connectWindow.tryConnect()
             }
             PillButton {
                 text: "退出"
                 implicitWidth: (parent.width - 14) / 2
-                implicitHeight: 38
+                implicitHeight: 46
                 onClicked: Qt.quit()
             }
         }

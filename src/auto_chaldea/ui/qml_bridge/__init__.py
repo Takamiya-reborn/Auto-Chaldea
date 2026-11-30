@@ -48,12 +48,18 @@ def start_qml_app(app) -> int:
     qmlRegisterType(TexturedBackgroundItem, "AutoChaldea", 1, 0, "TexturedBackground")
     engine.rootContext().setContextProperty("App", controller)
 
+    _main_loaded = False
+
     def _load_main(ok, _message):
-        # 连接成功后加载主窗口（根 Window，visible 绑定此时为 true）
-        if ok:
+        # 连接成功后加载主窗口（根 Window，visible 绑定此时为 true）。
+        # 只加载一次：断开重连会再次 emit connectFinished，重复 load
+        # 会每次新建一个根 Window，表现为主窗口越连越多
+        nonlocal _main_loaded
+        if ok and not _main_loaded:
             engine.load(str(QML_MAIN))
             if not engine.rootObjects():
                 raise RuntimeError("main.qml 加载失败，请检查 assets/qml 目录")
+            _main_loaded = True
 
     controller.connectFinished.connect(_load_main)
 

@@ -17,10 +17,10 @@ Item {
     Rectangle {
         id: plate
         anchors.centerIn: parent
-        width: 48 * 0.68
+        width: 48 * 1.04
         height: width
         rotation: 45
-        radius: 48 * 0.08
+        radius: 6
         border.width: 1
         border.color: diamond.lit ? Theme.pillGold : "#4d5c6b"
         gradient: Gradient {
@@ -58,7 +58,7 @@ Item {
         anchors.centerIn: parent
         text: diamond.glyph
         font.family: Icons.family
-        font.pixelSize: 25
+        font.pixelSize: 30
         color: diamond.lit ? Theme.textOnCream : "#3d4a60"
     }
 }

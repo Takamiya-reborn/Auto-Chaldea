@@ -72,40 +72,53 @@ Item {
                     - actionBar.height - 3 * 12
         }
 
-        // ---- 操作栏：状态 + 执行 / 暂停 / 下一步 / 停止 ----
+        // ---- 操作栏：状态（左） + 执行 / 暂停 / 下一步 / 停止（右） ----
         Row {
             id: actionBar
             width: parent.width
             spacing: 10
 
             StatusLabel {
+                id: statusLabel
                 anchors.verticalCenter: parent.verticalCenter
             }
-            Item { width: 4; height: 1 }
 
-            PillButton {
-                text: "执行"
-                glyph: Icons.play
-                enabled: !App.running
-                onClicked: App.requestRun()
+            // 弹性占位：把四个操作按钮推到行尾
+            Item {
+                height: 1
+                width: parent.width - statusLabel.width - buttonsRow.width
+                    - 2 * parent.spacing
             }
-            PillButton {
-                text: App.pauseLabel
-                glyph: App.paused ? Icons.play : Icons.pause
-                enabled: App.running
-                onClicked: App.togglePause()
-            }
-            PillButton {
-                text: "下一步"
-                glyph: Icons.next
-                enabled: App.running
-                onClicked: App.skipStep()
-            }
-            PillButton {
-                text: "停止"
-                glyph: Icons.stop
-                enabled: App.running
-                onClicked: App.stopRun()
+
+            Row {
+                id: buttonsRow
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 10
+
+                PillButton {
+                    text: "执行"
+                    glyph: Icons.play
+                    enabled: !App.running
+                    onClicked: App.requestRun()
+                }
+                PillButton {
+                    text: App.pauseLabel
+                    glyph: App.paused ? Icons.play : Icons.pause
+                    enabled: App.running
+                    onClicked: App.togglePause()
+                }
+                PillButton {
+                    text: "下一步"
+                    glyph: Icons.next
+                    enabled: App.running
+                    onClicked: App.skipStep()
+                }
+                PillButton {
+                    text: "停止"
+                    glyph: Icons.stop
+                    enabled: App.running
+                    onClicked: App.stopRun()
+                }
             }
         }
     }

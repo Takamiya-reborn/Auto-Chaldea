@@ -1,17 +1,14 @@
-# FGO 风格的质感背景：横向渐变 + 低多边形三角面片 + 斜向光带 + 斜格子纹理
+# FGO 风格的质感背景绘制核心：横向渐变 + 低多边形三角面片 + 斜向光带 + 斜格子纹理
 #
-# QSS 的 background 只能画纯渐变，这里用 QPainter 在渐变上叠加
-# 一层半透明的三角面片（jittered grid 拼成的无缝网格）、几道
-# 斜向光带和细斜格子。几何用固定种子生成，同一尺寸下重绘结果
-# 一致，不随每次 repaint 闪烁。
+# 纯 QtGui/QtCore 实现（不依赖 QtWidgets），QML 侧由
+# qml_bridge/textured_background_item.py 包装成 QQuickPaintedItem 使用。
+# 几何用固定种子生成，同一尺寸下重绘结果一致，不随每次 repaint 闪烁。
 
 import random
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QWidget
 
-# 与 app.qss 里 QMainWindow / centralCanvas 的渐变保持一致
 GRADIENT_STOPS = [
     (0.0, "#7ba9ba"),
     (0.1, "#719bb0"),
@@ -126,44 +123,6 @@ def _build_grid(rng, width, height):
     for x in range(-height, width + height, round(reverse_step)):
         lines.append((QLineF(x, height, x + height, 0), pen))
     return lines
-
-
-# 中央画布：自绘 FGO 质感背景（替代 QSS 纯渐变）
-class TexturedCanvas(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._cache_key = None
-        self._facets = []
-        self._streaks = []
-        self._grid = []
-
-    def resizeEvent(self, event):
-        size = (self.width(), self.height())
-        if size != self._cache_key:
-            self._cache_key = size
-            self._facets, self._streaks, self._grid = _build_layers(*size)
-        super().resizeEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        paint_background(self, painter)
-        painter.end()
-
-
-# 供任意控件在 paintEvent 里调用：按尺寸缓存并绘制完整质感背景
-def paint_background(widget, painter):
-    key = (widget.width(), widget.height())
-    cache = getattr(widget, "_fgo_bg_cache", None)
-    if cache is None or cache[0] != key:
-        cache = (key, *_build_layers(*key))
-        widget._fgo_bg_cache = cache
-    _paint_layers(
-        painter,
-        QRectF(widget.rect()),
-        facets=cache[1],
-        streaks=cache[2],
-        grid=cache[3],
-    )
 
 
 # 按渐变 → 面片 → 光带 → 格子的顺序绘制完整背景

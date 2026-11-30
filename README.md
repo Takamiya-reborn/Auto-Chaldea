@@ -84,11 +84,9 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 │       │   ├── flows.py             # 内置标准周回 flow 展开（troop 分区 / 苹果节点）
 │       │   └── ...
 │       ├── ui/
-│       │   ├── main_window.py
-│       │   ├── task_panel.py
-│       │   ├── task_detail.py
+│       │   ├── qml_bridge/          # QML 引擎启动 + Python↔QML 桥接
 │       │   ├── runtime/             # worker 线程与执行状态仓
-│       │   └── ...
+│       │   └── common/              # FGO 配色常量、质感背景绘制核心
 │       └── utils/
 │           ├── adb_device.py
 │           ├── paths.py
@@ -96,7 +94,7 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 │           └── screen.py            # 帧来源：截屏 + 帧缓存
 ├── assets/
 │   ├── platform-tools/
-│   ├── qss/
+│   ├── qml/                         # QML 界面源文件
 │   ├── task/
 │   └── template/
 ├── scripts/

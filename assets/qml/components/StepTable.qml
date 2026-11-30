@@ -104,7 +104,9 @@ Item {
             anchors.top: header.bottom
             clip: true
             model: App.stepModel
-            boundsBehavior: Flickable.StopAtBounds
+            // 只允许快滑/滚轮越界回弹（手柄随之弹性压扁），鼠标拖拽硬停——
+            // 不用默认 DragAndDrop，那会让拖拽把整个内容区随意拉出空白
+            boundsBehavior: Flickable.OvershootBounds
 
             rowHeightProvider: () => 28
             columnWidthProvider: () => tableFrame.rowWidth
@@ -220,14 +222,18 @@ Item {
                 }
             }
 
-            // 视图 → 独立滚动条
+            // 视图 → 独立滚动条。position 语义是"手柄顶边占比"，
+            // 合法区间 [0, 1-size]（手柄占 [position, position+size]），必须乘
+            // (1-size) 才能覆盖全程。弹性越界期间 contentY 短暂越出
+            // [0, travel]，position 有意随之越界：Qt 的 visualArea() 会把
+            // 手柄压扁再弹回，即列表侧同款"手柄弹性"效果，不做钳制
             onContentYChanged: {
                 if (tableHost._syncing || table.contentHeight <= table.height) {
                     return
                 }
                 tableHost._syncing = true
                 bar.position = table.contentY
-                    / (table.contentHeight - table.height)
+                    / (table.contentHeight - table.height) * (1 - bar.size)
                 tableHost._syncing = false
             }
         }
@@ -244,18 +250,20 @@ Item {
         anchors.bottom: tableFrame.bottom
         width: tableHost.barWidth
 
-        // 手柄长度 = 可视比例（视图方向只读，声明式绑定）
-        size: table.contentHeight > 0
-            ? Math.min(1, table.height / table.contentHeight) : 1
+        // 手柄长度固定为轨道的 90%，不随内容行数缩放（对照旧版固定观感）；
+        // 内容不满一屏时撑满整条（span=0，对照 widgets 版语义）
+        size: table.contentHeight > table.height ? 0.9 : 1
 
+        // 拖动手柄 → 视图。position ∈ [0, 1-size]（手柄顶边占比），
+        // 反算视图滚动比例要除以 (1-size) 才能覆盖全程
         onPositionChanged: {
             if (tableHost._syncing) {
                 return
             }
             const travel = table.contentHeight - table.height
-            if (travel > 0) {
+            if (travel > 0 && size < 1) {
                 tableHost._syncing = true
-                table.contentY = position * travel
+                table.contentY = position / (1 - size) * travel
                 tableHost._syncing = false
             }
         }
