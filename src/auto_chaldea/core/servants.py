@@ -47,7 +47,14 @@ def _portrait_names(value, context):
         or not all(isinstance(name, (str, int)) and str(name).strip() for name in names)
     ):
         raise ValueError(f"{context}: 须为文件名或文件名列表，got {value!r}")
-    return [str(name).strip() for name in names]
+    # 全角/半角逗号视为分隔符（中文输入习惯）：模板: [A，B] 会被 YAML 解析成
+    # 含一个字符串的列表，这里再拆开成并列模板，避免拼出带逗号的垃圾模板名
+    return [
+        piece
+        for name in names
+        for piece in re.split(r"[,，]", str(name).strip())
+        if piece
+    ]
 
 
 class Servant:

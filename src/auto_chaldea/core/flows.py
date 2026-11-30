@@ -196,6 +196,13 @@ def _battle_node(position):
     return f"战斗{position}"
 
 
+# 全角逗号与半角逗号一致视为分隔符（中文输入习惯）：np: [A，B] 会被 YAML
+# 解析成含一个字符串的列表（全角逗号不是 YAML 分隔符），这里再拆开成
+# 多个候选名，避免拼出带全角逗号的垃圾模板名
+def _split_names(value):
+    return [part.strip() for part in re.split(r"[,，]", str(value)) if part.strip()]
+
+
 # 回合脚本条目 → 节点子步骤列表（复用 task_executor 的步骤语法）。
 # troop：归一化名/昵称 → 位次列表，skill 条目按位次生成技能栏分区
 def _battle_steps(battle, troop):
@@ -238,11 +245,29 @@ def _battle_steps(battle, troop):
         #   （默认 1.0）；攻击按钮不在此列，点击后保留完整间隔等发牌动画
         for entry in cards:
             if isinstance(entry, dict) and entry.get("np"):
-                # 宝具：角色引用走档案（宝具模板列表，强化改名并列任一命中），
-                # 否则按原始模板名处理；宝具点击后紧接选卡，无需中央点击
-                templates = servants.resolve_np(str(entry["np"]))
-                if templates is None:
-                    templates = [f"宝具/{entry['np']}"]
+                # 宝具：np 值为字符串或列表（候选范围，任一命中）。各项优先按
+                # 角色引用走档案（宝具模板列表，强化改名并列任一命中），不是
+                # 已登记角色时按原始模板名处理；宝具点击后紧接选卡，无需中央点击
+                refs = entry["np"]
+                if isinstance(refs, str):
+                    refs = [refs]
+                if (
+                    not isinstance(refs, list)
+                    or not refs
+                    or not all(isinstance(ref, str) and ref.strip() for ref in refs)
+                ):
+                    raise ValueError(
+                        f"cards 'np' must be a name or a list of names: {refs!r}"
+                    )
+                names = [piece for ref in refs for piece in _split_names(ref)]
+                templates = []
+                for name in names:
+                    resolved = servants.resolve_np(name)
+                    templates.extend(
+                        resolved if resolved is not None else [f"宝具/{name}"]
+                    )
+                # 逐项解析可能重复（角色 + 模板名混写），保序去重
+                templates = list(dict.fromkeys(templates))
                 np_step = {
                     "template": ",".join(templates),
                     "step_interval": _CARD_STEP_INTERVAL,
@@ -262,7 +287,8 @@ def _battle_steps(battle, troop):
                     f"cards entry must be a card name, a list of names, "
                     f"or a mapping with 'np': {entry!r}"
                 )
-            templates = ",".join(f"基本/{name.strip()}" for name in names)
+            names = [piece for name in names for piece in _split_names(name)]
+            templates = ",".join(f"基本/{name}" for name in names)
             if len(names) == 1:
                 steps.append(
                     {"template": templates, "step_interval": _CARD_STEP_INTERVAL}
