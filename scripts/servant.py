@@ -101,6 +101,16 @@ def parse_skill_names(text):
     return slots
 
 
+def parse_np_names(text):
+    # {{宝具|中文名=...}} 取宝具名；多个 = 强化链（灵根强化前后名字不同）
+    names = []
+    for block in template_blocks(text, "{{宝具\n"):
+        name = (block_params(block).get("中文名") or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def parse_servant(title, text):
     base_blocks = template_blocks(text, "{{基础数值\n")
     base = block_params(base_blocks[0]) if base_blocks else {}
@@ -119,7 +129,7 @@ def parse_servant(title, text):
     battle_name = base.get("中文战斗名") or name
     stage_names = {
         1: base.get("中文卡面名") or battle_name,
-        2: base.get("中文卡面名") or battle_name,
+        2: base.get("中文卡面名2") or base.get("中文卡面名") or battle_name,
         3: base.get("中文卡面名3") or battle_name,
         4: base.get("中文卡面名4") or battle_name,
     }
@@ -134,7 +144,10 @@ def parse_servant(title, text):
         if number:
             stage_numbers.append(number)
         else:
-            extras.append(label)
+            # 灵衣卡面名可能单独给出（如 C.I.E.L 无眼镜模式 → 中文卡面名6）
+            index = re.search(r"\d+", key).group() if re.search(r"\d+", key) else ""
+            extra_name = base.get(f"中文卡面名{index}") or stage_names[1]
+            extras.append((label, extra_name))
 
     stages = [
         {"阶段": number, "名称": stage_names[number].strip()}
@@ -150,6 +163,7 @@ def parse_servant(title, text):
         "stages": stages,
         "extras": extras,
         "skills": parse_skill_names(text),
+        "nps": parse_np_names(text),
     }
 
 
@@ -168,10 +182,9 @@ def build_yaml(info):
     lines.append("灵基:")
     for stage in info["stages"]:
         lines.append(f"  - {{ 名称: {stage['名称']}, 立绘: null }}")
-    for label in info["extras"]:
+    for label, extra_name in info["extras"]:
         lines.append(
-            f"  - {{ 名称: {info['stages'][0]['名称']}, 立绘: null }}"
-            f"   # 灵衣/变体：{label}"
+            f"  - {{ 名称: {extra_name.strip()}, 立绘: null }}   # 灵衣/变体：{label}"
         )
     lines.append("")
     lines.append("技能:")
@@ -181,7 +194,8 @@ def build_yaml(info):
         lines.append(f"  {slot}: null{comment}")
     lines.append("")
     lines.append("宝具:")
-    lines.append("  模板: null")
+    np_comment = f"   # {'，'.join(info['nps'])}" if info["nps"] else ""
+    lines.append(f"  模板: null{np_comment}")
     return "\n".join(lines) + "\n"
 
 
