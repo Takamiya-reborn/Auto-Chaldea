@@ -16,6 +16,16 @@ _T_CONTINUOUS = "基本/连续出击"
 _T_SILVER_APPLE = "基本/银苹果"
 _T_GOLD_APPLE = "基本/金苹果"
 _T_CONFIRM = "基本/决定"
+# 苹果点击节点的最大平均色差（BGR 逐像素，0-255）：苹果用完后图标灰化，
+# 结构与可用时一致，而模板相关系数归一化了亮度对比度，灰化后照样 0.99+，
+# threshold 分不开；HSV 饱和度又只对"去饱和"型灰化有效（纯压暗的灰化
+# 饱和度近似不变）。改用匹配区域与模板的逐像素色差：可用态与模板出自
+# 同一渲染管线，色差接近 0；灰化显著拉大色差。实机首次运行看
+# [recognizer] keep/drop 日志里的实测 color_diff：若可用苹果被误过滤
+# （keep 里的色差偏高）或灰化苹果漏过滤（drop 前的点击显示色差偏低），
+# 微调这两个值
+_SILVER_APPLE_MAX_COLOR_DIFF = 15.0
+_GOLD_APPLE_MAX_COLOR_DIFF = 15.0
 # 选卡槽位间的点击间隔（秒）：选中动画较短，压到 0.5 加快选卡节奏
 _CARD_STEP_INTERVAL = 0.5
 
@@ -148,21 +158,26 @@ def _build_standard_farm(task):
     return {"entry": ["选助战"], "nodes": nodes}
 
 
-# 苹果相关节点的候选列表：银苹果在金苹果之前 = 优先银色
+# 苹果相关节点的候选列表：银苹果在金苹果之前 = 优先银色；苹果耗尽排在
+# 银/金之后兜底，只有两个点击节点都没命中（苹果全部灰化用完）才轮到它
 def _apple_nodes():
-    return ["银苹果", "金苹果", "体力不足银", "体力不足金"]
+    return ["银苹果", "金苹果", "苹果耗尽", "体力不足银", "体力不足金"]
 
 
 # 苹果节点定义：允许苹果（use_apples）→ 识别到弹窗点苹果（节点 action
-# 默认点击）后子步骤点决定补体力，回选助战继续本轮；不允许（no_apples）
-# → 只识别弹窗不点击，经 end_reason 正常收束本次图执行。
-# store_gate 是会话级纯开关（命中不消耗）：同一会话内每次体力不足弹窗
-# 都能再次命中，不会像消耗键那样用一次就失效
+# 默认点击）后子步骤点决定补体力，回选助战继续本轮，max_color_diff 过滤
+# 掉灰化的已用完苹果（相关系数分不开，靠逐像素色差）；银/金都灰化时苹果
+# 耗尽节点兜底收束（它不做色差过滤——灰化的银苹果照样命中，能到这一步
+# 说明前面的点击节点都没命中）；不允许（no_apples）→ 只识别弹窗不点击，
+# 经 end_reason 正常收束本次图执行。store_gate 是会话级纯开关（命中不
+# 消耗）：同一会话内每次体力不足弹窗都能再次命中，不会像消耗键那样用
+# 一次就失效
 def _apple_node_map():
     confirm_steps = [{"template": _T_CONFIRM}]
     return {
         "银苹果": {
             "template": _T_SILVER_APPLE,
+            "max_color_diff": _SILVER_APPLE_MAX_COLOR_DIFF,
             "store_gate": "use_apples",
             "steps": confirm_steps,
             "next": ["选助战"],
@@ -170,9 +185,17 @@ def _apple_node_map():
         },
         "金苹果": {
             "template": _T_GOLD_APPLE,
+            "max_color_diff": _GOLD_APPLE_MAX_COLOR_DIFF,
             "store_gate": "use_apples",
             "steps": confirm_steps,
             "next": ["选助战"],
+            "_phase": "收尾",
+        },
+        "苹果耗尽": {
+            "template": _T_SILVER_APPLE,
+            "action": "none",
+            "store_gate": "use_apples",
+            "end_reason": "苹果耗尽",
             "_phase": "收尾",
         },
         "体力不足银": {

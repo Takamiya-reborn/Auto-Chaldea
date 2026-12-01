@@ -72,6 +72,39 @@ def _extract_matches(
     return matches
 
 
+# 匹配区域与模板的平均绝对色差（BGR 逐像素，0-255）：TM_CCOEFF_NORMED
+# 归一化了亮度与对比度，"结构一致、仅灰度差异"的目标（如苹果用完后图标
+# 压暗灰化）相关系数照样 0.999；HSV 饱和度又只对"去饱和"型灰化有效——
+# 纯压暗的灰化饱和度近似不变。逐像素色差对两类灰化都敏感：可用目标与
+# 模板出自同一渲染管线，色差接近 0；压暗 / 去饱和都会显著拉大色差
+def _region_color_diff(frame, template, match):
+    left, top = match["left"], match["top"]
+    region = frame[top : top + match["height"], left : left + match["width"]]
+    return float(cv2.absdiff(region, template).mean())
+
+
+# 剔除与模板色差超过 max_color_diff 的匹配：灰化目标相关系数分不开，靠
+# 逐像素色差区分。命中与剔除都打印实测色差，供实机按日志校准阈值
+def _filter_color_diff(matches, frame, template, max_color_diff, template_path):
+    kept = []
+    for match in matches:
+        diff = _region_color_diff(frame, template, match)
+        if diff > max_color_diff:
+            print(
+                f"[recognizer] drop {template_path} match at "
+                f"({match['x']}, {match['y']}) confidence={match['confidence']:.3f}: "
+                f"color_diff={diff:.1f} > max_color_diff={max_color_diff}"
+            )
+            continue
+        print(
+            f"[recognizer] keep {template_path} match at "
+            f"({match['x']}, {match['y']}) confidence={match['confidence']:.3f}: "
+            f"color_diff={diff:.1f} <= max_color_diff={max_color_diff}"
+        )
+        kept.append(match)
+    return kept
+
+
 # 只保留调用方需要的字段并按屏幕位置排序
 def _compact_matches(matches):
     matches = [
@@ -108,12 +141,15 @@ def find_all_matches(
     template_dir=TEMPLATE_DIR,
     region=None,
     threshold=0.7,
+    max_color_diff=None,
     device=None,
     screen=None,
 ):
     # 查找模板的全部匹配，并按屏幕位置排序。
     # 每次都在声明区域内全量搜索：同一模板在屏上可能有多个实例，
     # 且目标实例会随回合变化，缓存上次命中位置会锁死搜索范围
+    # max_color_diff：匹配区域与模板的最大平均色差（0-255），可省略——
+    # 用于过滤"结构一致、仅灰度差异"的灰化目标
     if screen is None:
         screen = get_screen(adb_path=adb_path, device=device)
 
@@ -127,6 +163,10 @@ def find_all_matches(
         region = (0, 0, frame_width, frame_height)
 
     matches = _match_in_region(template, frame, region, threshold)
+    if max_color_diff is not None:
+        matches = _filter_color_diff(
+            matches, frame, template, float(max_color_diff), template_path
+        )
     return _compact_matches(matches)
 
 
