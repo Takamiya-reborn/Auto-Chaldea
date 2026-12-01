@@ -14,9 +14,9 @@ turns:
     cards: [arts, quick, arts]
   2:
     cards:
-      - np: 既已过去的人理之终
-      - [buster, arts, quick]
-      - [buster, arts, quick]
+      - np: 所长
+      - all
+      - all
   3:
     skills:
       - master: 3
@@ -24,6 +24,6 @@ turns:
       - skill: 所长/2
       - skill: 所长/1
     cards:
-      - np: 既已过去的人理之终
+      - np: 所长
       - buster
       - buster

@@ -13,9 +13,9 @@ turns:
       - skill: 杀狐/3
         target: 奥尔加玛丽/1
     cards:
-      - np: 既已过去的人理之终
-      - [buster, arts, quick]
-      - [buster, arts, quick]
+      - np: 所长
+      - all
+      - all
   2:
     skills:
       - skill: 所长/1
@@ -33,6 +33,6 @@ turns:
     skills:
       - skill: 所长/1
     cards:
-      - np: 既已过去的人理之终
+      - np: 所长
       - buster
       - buster

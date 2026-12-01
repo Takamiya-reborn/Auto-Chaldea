@@ -7,22 +7,22 @@ turns:
     skills:
       - skill: 哈贝喵/2
     cards:
-      - np: 为你纺织的时光之轮
-      - [buster, arts, quick]
-      - [buster, arts, quick]
+      - np: 哈贝特洛特
+      - all
+      - all
   2:
     skills:
       - skill: 所长/2
     cards:
-      - np: 既已过去的人理之终
-      - [buster, arts, quick]
-      - [buster, arts, quick]
+      - np: 所长
+      - all
+      - all
   3:
     skills:
       - skill: 学姐/1
       - skill: 学姐/2
       - skill: 学姐/3
     cards:
-      - np: [第七圣典·断罪死, 原理血戒·断头台]
+      - np: 希耶尔
       - buster
       - buster

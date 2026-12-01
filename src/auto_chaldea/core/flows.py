@@ -248,6 +248,9 @@ def _battle_steps(battle, troop):
 
     cards = battle.get("cards")
     if cards:
+        # 裸字符串 → 单槽位简写（如 cards: all），与列表等价
+        if isinstance(cards, str):
+            cards = [cards]
         if not isinstance(cards, list) or not cards:
             raise ValueError(f"'cards' must be a non-empty list: {cards!r}")
         if len(cards) > 3:
@@ -313,7 +316,14 @@ def _battle_steps(battle, troop):
                     f"cards entry must be a card name, a list of names, "
                     f"or a mapping with 'np': {entry!r}"
                 )
-            names = [piece for name in names for piece in _split_names(name)]
+            pieces = [piece for name in names for piece in _split_names(name)]
+            # all → 红绿蓝三色并列任一命中，等价于 [buster, arts, quick] 的简写
+            names = []
+            for piece in pieces:
+                if piece.strip().lower() == "all":
+                    names.extend(("buster", "arts", "quick"))
+                else:
+                    names.append(piece)
             templates = ",".join(f"基本/{name}" for name in names)
             if len(names) == 1:
                 steps.append(
