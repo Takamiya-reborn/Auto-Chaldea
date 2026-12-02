@@ -26,8 +26,8 @@ _T_CONFIRM = "基本/决定"
 # 微调这两个值
 _SILVER_APPLE_MAX_COLOR_DIFF = 15.0
 _GOLD_APPLE_MAX_COLOR_DIFF = 15.0
-# 选卡槽位间的点击间隔（秒）：选中动画较短，压到 0.5 加快选卡节奏
-_CARD_STEP_INTERVAL = 0.5
+# 选卡槽位间的点击间隔（秒）：选中动画较短，压到 0.3 加快选卡节奏
+_CARD_STEP_INTERVAL = 0.3
 
 # 选目标条目补第二击加速动画的延迟（秒）：第一击选中目标、动画开始后，
 # 第二击落在动画播放中加速播放（内部延后双击，无需手写 Center 点击）
@@ -267,7 +267,7 @@ def _battle_steps(battle, troop):
         # cards = 选卡槽位序列，每个槽位一次识别点击：
         #   字符串 → 单一目标；数组 → 目标范围（multi 取最靠前的一个命中）；
         #   {np: 名} → 宝具。已选中的卡会出现选中标记，置信度下降不再命中，
-        #   因此相邻槽位的候选范围可以安全重叠。槽位间隔压到 0.5 秒
+        #   因此相邻槽位的候选范围可以安全重叠。槽位间隔压到 0.3 秒
         #   （默认 1.0）；攻击按钮不在此列，点击后保留完整间隔等发牌动画
         for entry in cards:
             if isinstance(entry, dict) and entry.get("np"):

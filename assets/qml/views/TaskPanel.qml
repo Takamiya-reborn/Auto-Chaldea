@@ -16,7 +16,5 @@ SidePanel {
         rootPath: App.taskRoot
 
         onNodeSelected: (path, relpath) => App.selectTask(path, relpath)
-        onRevealRequested: (path, kind) => App.revealPath(
-            path, kind === "dir", App.taskRoot)
     }
 }

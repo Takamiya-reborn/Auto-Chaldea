@@ -14,7 +14,6 @@ Item {
     // 手柄 ⇄ 视图双向同步的防回环守卫（对照 StepTable）
     property bool _syncing: false
 
-    signal revealRequested(string path, string kind)
     // 文件行被选中（任务树带 relpath，模板树 relpath 为空）
     signal nodeSelected(string path, string relpath)
 
@@ -41,7 +40,7 @@ Item {
         delegate: CardRow {
             treeView: tree
             onNodeRightClicked: (path, kind) => {
-                treeScroll.revealRequested(path, kind)
+                treeScroll.openRevealMenu(path, kind)
             }
             onNodeSelected: (path, relpath) => {
                 treeScroll.nodeSelected(path, relpath)
@@ -97,7 +96,11 @@ Item {
         }
     }
 
-    Menu {
+    // 右键菜单：右键 → openRevealMenu 弹出，点菜单项才真正打开资源
+    // 管理器。菜单完全由本组件内部处理，不向外发信号——外部若实现
+    // 同名 onXxx 处理器会覆盖内部逻辑（QML 实例化绑定优先），旧版把
+    // 弹菜单顶掉直接开资源管理器的 bug 即由此而来
+    CreamMenu {
         id: revealMenu
         property string menuPath: ""
         property string menuKind: ""
@@ -112,7 +115,7 @@ Item {
         }
     }
 
-    onRevealRequested: (path, kind) => {
+    function openRevealMenu(path, kind) {
         revealMenu.menuPath = path
         revealMenu.menuKind = kind
         revealMenu.popup()

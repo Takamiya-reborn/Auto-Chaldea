@@ -92,7 +92,7 @@ _CARD_COLORS = {"红", "绿", "蓝"}
 def _step_label(template):
     parts = [_label_part(part) for part in str(template).split(",") if part.strip()]
     if set(parts) == _CARD_COLORS:
-        return "任意"
+        return "all"
     return "/".join(parts)
 
 

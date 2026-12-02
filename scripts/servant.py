@@ -5,7 +5,13 @@
 #
 #   python scripts/servant.py 光之高扬斯卡娅            # 生成档案
 #   python scripts/servant.py 杀狐 --print              # 只打印不落盘
-#   python scripts/servant.py 摩根 --force              # 已有档案时覆盖重建（丢手工编辑）
+#   python scripts/servant.py 摩根                      # 档案已存在时合并更新（见下）
+#   python scripts/servant.py 摩根 --force              # 覆盖重建（丢手工编辑，慎用）
+#
+# 已有档案时的合并更新规则（游戏版本更新后重跑同一页面即可）：
+#   昵称：本地与 wiki 取并集，本地已有的顺序不变
+#   灵基：只追加本地没有的形态名（新灵衣/新阶段），既有条目与立绘取值不动
+#   技能/宝具：只把注释刷新为 wiki 最新名称（强化链），取值一律不动
 
 import argparse
 import json
@@ -199,6 +205,146 @@ def build_yaml(info):
     return "\n".join(lines) + "\n"
 
 
+def parse_flow_list(text):
+    # "[a, b, c]" → ["a", "b", "c"]；裸标量按单项，空/null 按空列表
+    text = text.strip()
+    if text.startswith("[") and text.endswith("]"):
+        return [item.strip() for item in text[1:-1].split(",") if item.strip()]
+    if text and text != "null":
+        return [text]
+    return []
+
+
+def entry_name(line):
+    # 取灵基条目 `- { 名称: X, 立绘: ... }` 中的 X；贪婪匹配容忍名称里含逗号
+    match = re.search(r"名称:\s*(.*),\s*立绘:", line)
+    return match.group(1).strip() if match else None
+
+
+def update_yaml(existing_text, info):
+    # 已有档案的合并更新：只动可自动推导的字段，全部手工取值原样保留
+    lines = existing_text.rstrip("\n").splitlines()
+    changes = []
+
+    # 名称不一致说明页面传错了，不静默改写身份字段
+    for line in lines:
+        if line.startswith("名称:"):
+            local_name = line[len("名称:") :].strip()
+            if local_name != info["name"]:
+                raise SystemExit(
+                    f"档案 {local_name!r} 与页面从者 {info['name']!r} 不一致，"
+                    "请确认页面名（确要重建请用 --force）"
+                )
+            break
+
+    # 昵称：并集，本地顺序在前
+    for index, line in enumerate(lines):
+        if line.startswith("昵称:"):
+            local = parse_flow_list(line[len("昵称:") :])
+            merged = local + [a for a in info["aliases"] if a not in local]
+            if merged != local:
+                lines[index] = f"昵称: [{', '.join(merged)}]"
+                changes.append(
+                    f"昵称新增: {', '.join(a for a in merged if a not in local)}"
+                )
+            break
+
+    # 灵基：追加本地没有的形态名；既有条目（含立绘取值）不动
+    spirit_index = None
+    last_entry = None
+    for index, line in enumerate(lines):
+        if line.strip() == "灵基:":
+            spirit_index = index
+        elif spirit_index is not None and entry_name(line):
+            last_entry = index
+        elif spirit_index is not None and last_entry is not None and line.strip() == "":
+            break
+    if last_entry is not None:
+        local_names = [
+            entry_name(lines[i]) for i in range(spirit_index + 1, last_entry + 1)
+        ]
+        local_names = [n for n in local_names if n]
+        appended = []
+        for stage in info["stages"]:
+            name = stage["名称"].strip()
+            if name not in local_names:
+                lines.insert(last_entry + 1, f"  - {{ 名称: {name}, 立绘: null }}")
+                last_entry += 1
+                local_names.append(name)
+                appended.append(name)
+        for label, extra_name in info["extras"]:
+            name = extra_name.strip()
+            if name not in local_names:
+                lines.insert(
+                    last_entry + 1,
+                    f"  - {{ 名称: {name}, 立绘: null }}   # 灵衣/变体：{label}",
+                )
+                last_entry += 1
+                local_names.append(name)
+                appended.append(f"{name}（灵衣/变体：{label}）")
+        if appended:
+            changes.append(f"灵基新增: {', '.join(appended)}")
+
+    def refresh_comment(prefix, line, names):
+        # 保留取值，仅把 # 注释刷新为 wiki 最新名称；无变化则返回 None
+        match = re.match(rf"^(\s*{prefix}:)(.*?)(\s+#.*)?$", line)
+        if not match:
+            return None, None
+        value = match.group(2).strip()
+        comment = f" # {'，'.join(names)}" if names else ""
+        updated = (
+            f"{match.group(1)} {value}{comment}"
+            if value
+            else f"{match.group(1)}{comment}"
+        )
+        if updated == line.rstrip():
+            return line, None
+        return updated, value
+
+    # 技能：只刷新注释，取值不动
+    skill_changes = []
+    in_skills = False
+    for index, line in enumerate(lines):
+        if line.strip() == "技能:":
+            in_skills = True
+            continue
+        if in_skills and line.strip() == "":
+            break
+        if in_skills:
+            match = re.match(r"^\s*(\d):", line)
+            if not match:
+                continue
+            slot = match.group(1)
+            updated, value = refresh_comment(
+                r"\d", line, info["skills"].get(slot) or []
+            )
+            if updated is None:
+                continue
+            if value is None:
+                continue
+            lines[index] = updated
+            skill_changes.append(slot)
+    if skill_changes:
+        changes.append(f"技能注释已刷新（取值不变）: 槽位 {', '.join(skill_changes)}")
+
+    # 宝具：只刷新注释，模板取值不动
+    in_np = False
+    for index, line in enumerate(lines):
+        if line.strip() == "宝具:":
+            in_np = True
+            continue
+        if in_np and line.strip() == "":
+            break
+        if in_np and line.strip().startswith("模板:"):
+            updated, _ = refresh_comment("模板", line, info["nps"])
+            if updated is not None:
+                lines[index] = updated
+                changes.append("宝具注释已刷新（模板取值不变）")
+            break
+
+    return "\n".join(lines) + "\n", changes
+
+
 def scan_local_templates():
     # 扫描本地模板库存，提示可归属的截图；归属判断仍需人工
     print()
@@ -223,7 +369,7 @@ def main():
         description="从 Mooncell 页面生成 data/servants/<职介>/<名称>.yaml 档案骨架"
     )
     parser.add_argument("page", help="Mooncell 页面名（https://fgo.wiki/w/<页面名>）")
-    parser.add_argument("--force", action="store_true", help="已有档案时覆盖重建")
+    parser.add_argument("--force", action="store_true", help="已有档案时覆盖重建（丢手工编辑）")
     parser.add_argument("--print", action="store_true", help="只打印骨架，不写文件")
     args = parser.parse_args()
 
@@ -232,26 +378,35 @@ def main():
 
     filename = ILLEGAL_FILENAME.sub("＿", info["name"])
     if filename != info["name"]:
-        print(f"提示：名称含非法文件名字符，文件名已替换为 {filename!r}")
+        print(f"提示：名称从者名含非法文件名字符，文件名已替换为 {filename!r}")
     target = SERVANT_DIR / info["class"] / f"{filename}.yaml"
-    yaml_text = build_yaml(info)
+
+    existing = target.read_text(encoding="utf-8") if target.exists() else None
+    if existing is None or args.force:
+        yaml_text = build_yaml(info)
+        changes = []
+        mode = "重建" if args.force and existing is not None else "生成"
+    else:
+        yaml_text, changes = update_yaml(existing, info)
+        mode = "更新"
 
     if args.print:
         print(f"---- {target.relative_to(REPO_ROOT)} ----")
         print(yaml_text, end="")
     else:
-        if target.exists() and not args.force:
-            raise SystemExit(
-                f"档案已存在：{target.relative_to(REPO_ROOT)}（--force 覆盖重建会丢失手工编辑）"
-            )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(yaml_text, encoding="utf-8")
-        print(f"已生成：{target.relative_to(REPO_ROOT)}")
+        print(f"已{mode}：{target.relative_to(REPO_ROOT)}")
+        for change in changes:
+            print(f"  - {change}")
 
     print()
     print(f"名称={info['name']}  职介={info['class']}  昵称={info['aliases'] or '无'}")
     print(f"灵基形态 {len(info['stages'])} 个 + 灵衣/变体 {len(info['extras'])} 个")
-    print("待人工登记：立绘 / 技能图标 / 宝具模板（骨架中均为 null）")
+    if mode == "更新":
+        print("合并更新完成：手工取值（立绘/技能/宝具）未改动")
+    else:
+        print("待人工登记：立绘 / 技能图标 / 宝具模板（骨架中均为 null）")
     scan_local_templates()
 
     if not args.print:

@@ -1,5 +1,5 @@
 task_name: 赦免的小钟-遗忘之沙滩
-prerequisite: 1.所长 2.哈贝喵 3.学姐
+prerequisite: 1.所长 2.哈贝喵 3.学姐，学姐需要带一个np礼装，学姐50自充 + 被动20np + 所长宝具群充20np
 troop: [所长, 哈贝喵, 学姐]
 type: flow
 turns:

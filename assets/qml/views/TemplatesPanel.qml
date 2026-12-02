@@ -16,7 +16,5 @@ SidePanel {
         rootPath: App.templateRoot
 
         onNodeSelected: (path, relpath) => App.selectTemplate(path)
-        onRevealRequested: (path, kind) => App.revealPath(
-            path, kind === "dir", App.templateRoot)
     }
 }
