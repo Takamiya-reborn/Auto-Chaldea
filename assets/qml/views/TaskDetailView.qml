@@ -2,7 +2,7 @@ import QtQuick
 import ".."
 import "../components"
 
-// 右侧任务详情区域：描述、步骤表格和执行控制
+// 右侧任务详情区域：标题、步骤表格和执行控制
 // （views/task_detail.py 的 QML 版）
 Item {
     id: detail
@@ -51,12 +51,6 @@ Item {
         }
 
         OutlinedText {
-            id: metaLabel
-            text: App.taskMeta
-            font.pixelSize: Theme.headerPx
-        }
-
-        OutlinedText {
             id: descLabel
             visible: App.taskDesc !== ""
             text: App.taskDesc
@@ -67,7 +61,7 @@ Item {
 
         StepTable {
             width: parent.width
-            height: parent.height - titleLabel.height - metaLabel.height
+            height: parent.height - titleLabel.height
                     - (descLabel.visible ? descLabel.height : 0)
                     - actionBar.height - 3 * 12
         }

@@ -31,6 +31,8 @@ Item {
         border.width: 1
         border.color: Theme.goldBorder
         radius: 6
+        // Rectangle.clip 是矩形裁剪，圆角处行背景会探出去，行背景不能
+        // 直填到框底；底部衔接见下方 footerCap（表头圆角补块的镜像做法）
         clip: true
 
         // 列布局（对照旧表 ResizeToContents + 第 1 列 Stretch 的量级）
@@ -43,16 +45,32 @@ Item {
             - 2 * tableFrame.border.width
         readonly property real colStep: tableFrame.rowWidth
             - colNum - colIndex - colRegion - colMode - colResult
+        readonly property int rowPx: 28
+
+        // 底部衔接带跟随的行：视口底缘切到的行（内容不满一屏时即最后一行）。
+        // ceil - 1 = 与底缘相交的行下标；内容不足时越界值钳到末行
+        readonly property int bottomRow: Math.min(
+            Math.ceil((table.contentY + table.height) / tableFrame.rowPx) - 1,
+            App.stepModel.rowCount - 1
+        )
+        // 隔行底色（偶/奇行），行 delegate 与底部衔接带共用同一组字面值
+        readonly property color rowEven: "#f7f2e4"
+        readonly property color rowOdd: "#efe7d2"
+        // 带色延续行色（执行行则延续琥珀金），行色与圆角区不再断层
+        readonly property color capColor: bottomRow < 0 ? Theme.creamTop
+            : bottomRow === App.stepModel.runningRow ? Theme.attention
+            : bottomRow % 2 === 0 ? tableFrame.rowEven : tableFrame.rowOdd
 
         // 表头：藏青底金字（对照 QSS QHeaderView::section）。
-        // 底色单独画：radius 6 圆出上角、下半用方块补齐（只圆上角），
-        // 让头部贴合外框圆角；HeaderCell 自身透明，只画分隔线与文字
+        // 底色单独画：上半 radius 5（= 外框 radius 6 - 1px 边框，与外框
+        // 圆角同心）、下半方块补齐（只圆上角），贴合外框；HeaderCell
+        // 自身透明，只画分隔线与文字
         Rectangle {
             x: 1
             y: 1
             width: tableFrame.rowWidth
             height: 30
-            radius: 6
+            radius: 5
             color: Theme.overlay
         }
         Rectangle {
@@ -63,6 +81,26 @@ Item {
             color: Theme.overlay
         }
 
+        // 底部衔接带：行背景是方角，clip 是矩形裁剪，直填到框底会从圆角
+        // 处探出去——留出 12px 用「radius 5 + 上半方块」的表头镜像做法
+        // 补进圆角区（半径同表头：外框 radius - 1px 边框，同心），
+        // 颜色跟随 bottomRow，滚动中行色连续无断层
+        Rectangle {
+            x: 1
+            y: tableFrame.height - 13
+            width: tableFrame.rowWidth
+            height: 12
+            radius: 5
+            color: tableFrame.capColor
+        }
+        Rectangle {
+            x: 1
+            y: tableFrame.height - 13
+            width: tableFrame.rowWidth
+            height: 6
+            color: tableFrame.capColor
+        }
+
         Row {
             id: header
 
@@ -70,7 +108,6 @@ Item {
             y: 1
             width: tableFrame.rowWidth
             height: 30
-
             component HeaderCell: Rectangle {
                 property string label: ""
                 // 最右格贴近外框金边，再画分隔线会形成双边（看似外描边）
@@ -119,20 +156,23 @@ Item {
         TableView {
             id: table
 
+            // 左右各缩进 1px 边框：行背景从边框内侧起，否则会盖住左边框
+            // （表头/衔接带都从 x=1 起步，行区不缩进会让左边框时断时续）
             anchors.left: parent.left
+            anchors.leftMargin: 1
             anchors.right: parent.right
+            anchors.rightMargin: 1
             anchors.top: header.bottom
             anchors.bottom: parent.bottom
+            // 底部收在衔接带上缘（12px 带子 + 1px 边框）
+            anchors.bottomMargin: 13
             clip: true
-            // 底部留 6px：行背景是方角，直填到框底会从圆角处探出去；
-            // 让外框的奶油底（= 偶数行同色）接管圆角区域
-            anchors.bottomMargin: 6
             model: App.stepModel
             // 只允许快滑/滚轮越界回弹（手柄随之弹性压扁），鼠标拖拽硬停——
             // 不用默认 DragAndDrop，那会让拖拽把整个内容区随意拉出空白
             boundsBehavior: Flickable.OvershootBounds
 
-            rowHeightProvider: () => 28
+            rowHeightProvider: () => tableFrame.rowPx
             columnWidthProvider: () => tableFrame.rowWidth
 
             delegate: Rectangle {
@@ -150,7 +190,8 @@ Item {
 
                 // 隔行奶油色；执行中整行琥珀金
                 color: rowDelegate.running ? Theme.attention
-                    : rowDelegate.row % 2 === 0 ? "#f7f2e4" : "#efe7d2"
+                    : rowDelegate.row % 2 === 0 ? tableFrame.rowEven
+                    : tableFrame.rowOdd
 
                 // 行内 6 个文本区：num / step / index / region / mode / result
                 component CellText: Text {

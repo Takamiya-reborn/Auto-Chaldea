@@ -48,7 +48,7 @@ Item {
             y: 0
             width: 1
             height: rowDelegate.height
-            color: "#3db89a5e" // goldBorder alpha 60
+            color: "#3deedb5a" // 表头亮金 goldText alpha 60
         }
     }
     Rectangle {
@@ -57,7 +57,7 @@ Item {
         y: rowDelegate.height / 2
         width: rowDelegate.cardLeft - x
         height: 1
-        color: "#3db89a5e"
+        color: "#3deedb5a"
     }
 
     // 奶油卡片：选中金边 2px / 悬停与常规金边 1px

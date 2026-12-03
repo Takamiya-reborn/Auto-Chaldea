@@ -8,8 +8,10 @@ from PySide6.QtCore import (
     QAbstractItemModel,
     QAbstractListModel,
     QModelIndex,
+    Property,
     Qt,
     QUrl,
+    Signal,
 )
 from PySide6.QtGui import QImage
 
@@ -344,12 +346,23 @@ class StepTableModel(QAbstractListModel):
         if old is not None:
             self._touch(old)
         self._touch(row)
+        self.runningRowChanged.emit()
 
     def clear_running_row(self):
         for index, item in enumerate(self._rows):
             if item["running"]:
                 item["running"] = False
                 self._touch(index)
+        self.runningRowChanged.emit()
+
+    # 当前执行行（0 基，-1 = 无）。QML 读它做底部衔接带的同色处理
+    runningRowChanged = Signal()
+
+    @Property(int, notify=runningRowChanged)
+    def runningRow(self):
+        return next(
+            (i for i, item in enumerate(self._rows) if item["running"]), -1
+        )
 
     def clear_results(self):
         for index, item in enumerate(self._rows):

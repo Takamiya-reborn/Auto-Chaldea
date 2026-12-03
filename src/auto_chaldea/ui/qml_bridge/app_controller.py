@@ -56,7 +56,6 @@ class AppController(QObject):
     taskSelectedChanged = Signal()
     selectedTaskPathChanged = Signal()
     taskTitleChanged = Signal()
-    taskMetaChanged = Signal()
     taskDescChanged = Signal()
     runningChanged = Signal()
     pausedChanged = Signal()
@@ -102,7 +101,6 @@ class AppController(QObject):
         self._task_selected = False
         self._selected_task_path = ""
         self._task_title = ""
-        self._task_meta = ""
         self._task_desc = ""
 
         self._running = False
@@ -173,10 +171,6 @@ class AppController(QObject):
     @Property(str, notify=taskTitleChanged)
     def taskTitle(self):
         return self._task_title
-
-    @Property(str, notify=taskMetaChanged)
-    def taskMeta(self):
-        return self._task_meta
 
     @Property(str, notify=taskDescChanged)
     def taskDesc(self):
@@ -283,9 +277,7 @@ class AppController(QObject):
 
         name = task.get("task_name") or task.get("name") or "未命名任务"
         self._task_title = name
-        # 表格行与运行时步骤一一对应（命名坐标点展开后），首尾加「准备」
-        # 「收尾」锚点行对应周回外壳节点
-        self._task_meta = f"来源 {relpath}.yaml · 共 {len(rows)} 个步骤"
+        # 描述取 prerequisite / description（执行要求）；来源路径不再展示
         prerequisite = task.get("prerequisite") or task.get("description")
         self._task_desc = f"执行要求：{prerequisite}" if prerequisite else ""
 
@@ -626,7 +618,6 @@ class AppController(QObject):
         self._task_selected = selected
         self.taskSelectedChanged.emit()
         self.taskTitleChanged.emit()
-        self.taskMetaChanged.emit()
         self.taskDescChanged.emit()
 
 

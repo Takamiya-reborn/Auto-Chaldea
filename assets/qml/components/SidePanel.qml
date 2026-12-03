@@ -38,10 +38,9 @@ Rectangle {
             anchors.leftMargin: 16
             anchors.verticalCenter: parent.verticalCenter
             text: panel.title
-            font.pixelSize: Theme.headerPx
-            font.bold: true
-            font.letterSpacing: 2
-            color: Theme.pillGold
+            // 与右侧「请选择任务」空状态同一字号字重（22px DemiBold 描边金字）
+            font.pixelSize: 22
+            font.weight: Font.DemiBold
         }
 
         // 头部刷新按钮（QSS panelHeaderButton：悬停 navy 底 + 圆角）
