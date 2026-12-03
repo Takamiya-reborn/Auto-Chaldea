@@ -257,15 +257,11 @@ def _visit(
 
     name, matches, exceeded = hit
     node = nodes[name]
+    # store_cost 的消耗推迟到节点动作执行完成之后（见 _run_node 返回后）；
+    # 超限命中不执行动作也就不消耗
+    cost = None if exceeded else node.get("store_cost")
     if not exceeded:
         exec_times[name] = exec_times.get(name, 0) + 1
-        # store_cost 命中即消耗一次状态仓键值（如连续出击命中 = 开启
-        # 下一轮周回），与 exec_times 递增同点执行；store_gate 是纯开关，
-        # 命中不消耗（如苹果策略的 use_apples / no_apples）
-        cost = node.get("store_cost")
-        if cost is not None and store is not None:
-            left = store.decrement(cost, 1)
-            print(f"[graph] node {name!r} consumed store {cost!r}, remaining={left}")
     # 收尾阶段标志：命中结算链节点（声明 store_end）进入收尾，此后等待
     # 静默才计时判结束；命中任何其他节点（选助战、战斗、连续出击等）
     # 都离开收尾——阶段由图的走向显式声明，等待循环不做任何推断
@@ -275,7 +271,7 @@ def _visit(
         f"[graph] node {name!r} hit (times={exec_times.get(name, 0)}), "
         f"candidates were {pending}"
     )
-    return _run_node(
+    result = _run_node(
         name,
         node,
         matches,
@@ -293,6 +289,15 @@ def _visit(
         store=store,
         progress=progress,
     )
+    # store_cost 此刻才递减（每命中恰消耗一次，与旧"命中即消耗"等量）：
+    # 连续出击点击 = 开启下一轮周回，run_started（界面据此清空上一轮结
+    # 果）必须晚于该节点自身的进度回报排队，否则「收尾」行的执行回报会
+    # 排在新一轮清空之后，新一轮一开始就被标回已执行、整轮不复位；
+    # store_gate 是纯开关，命中不消耗（如苹果策略的 use_apples / no_apples）
+    if cost is not None and store is not None:
+        left = store.decrement(cost, 1)
+        print(f"[graph] node {name!r} consumed store {cost!r}, remaining={left}")
+    return result
 
 
 # 按序扫描候选：返回 (节点名, 匹配列表, 是否已达 max_times)，无命中返回 None。

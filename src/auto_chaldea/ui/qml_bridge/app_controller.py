@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QThreadPool, QUrl, Signal, Slot
-from PySide6.QtGui import QImage, QDesktopServices
+from PySide6.QtGui import QDesktopServices, QImage
 
 from auto_chaldea.core.task_loader import load_task_file
 from auto_chaldea.core.task_schema import task_step_view
@@ -320,7 +320,9 @@ class AppController(QObject):
             return
         file_path = Path(path)
         image = QImage(str(file_path))
-        size_text = f"{image.width()}×{image.height()}" if not image.isNull() else "未知尺寸"
+        size_text = (
+            f"{image.width()}×{image.height()}" if not image.isNull() else "未知尺寸"
+        )
         self._template_name = file_path.stem
         self._template_info = f"{file_path} · {size_text}"
         self._template_source = QUrl.fromLocalFile(str(file_path)).toString()
@@ -411,7 +413,9 @@ class AppController(QObject):
         self._store.set("no_apples", 0 if use_apples else 1)
         # 记住勾选状态，下次弹窗沿用
         self._store.set("last_use_apples", use_apples)
-        self._worker = TaskWorker(self._task, int(port) if port else None, store=self._store, parent=self)
+        self._worker = TaskWorker(
+            self._task, int(port) if port else None, store=self._store, parent=self
+        )
         self._worker.node_step.connect(self._on_node_step)
         self._worker.skip_consumed.connect(self._on_skip_consumed)
         self._worker.device_disconnected.connect(self._on_device_disconnected)
@@ -471,7 +475,9 @@ class AppController(QObject):
         self.runPrefixChanged.emit()
 
     # 图执行进度 → 表格行：节点子步骤按映射找到行，高亮运行中的行并
-    # 写入结果列；无子步骤的节点（选助战、结算等）不产生行事件
+    # 写入结果列；无子步骤的节点（选助战、结算等）也回报锚点行进度。
+    # 终态（执行完/超时/跳过/失败）随即撤高亮——琥珀金在当前步执行完毕
+    # 就离开该行（结果列保留终态文字），不滞留到下一步识别命中才跳走
     def _on_node_step(self, node, position, status):
         rows = self._step_rows.get(node)
         if not rows or not 0 <= position < len(rows):
@@ -482,7 +488,8 @@ class AppController(QObject):
             self.runningRowChanged.emit()
             self._step_model.set_running_row(row)
             self._step_model.set_result(row, "运行中", FGO["gold_deep"])
-        elif status == "timeout":
+            return
+        if status == "timeout":
             self._step_model.set_result(row, "超时", FGO["timeout"])
         elif status == "skipped":
             self._step_model.set_result(row, "已跳过", FGO["attention"])
@@ -490,6 +497,10 @@ class AppController(QObject):
             self._step_model.set_result(row, "已执行", FGO["success"])
         else:
             self._step_model.set_result(row, "未匹配", FGO["danger"])
+        if self._running_row == row:
+            self._running_row = -1
+            self.runningRowChanged.emit()
+            self._step_model.clear_running_row()
 
     def _on_device_disconnected(self):
         if self._device_port:

@@ -129,6 +129,10 @@ def task_step_view(task):
     for name, node in (task.get("nodes") or {}).items():
         if not isinstance(node, dict):
             continue
+        # 外壳节点（_phase: 准备/收尾）不占显示行：其子步骤（如苹果节点
+        # 点苹果后的「决定」补体力）并入阶段锚点行，进度统一落在锚点上
+        if node.get("_phase") is not None:
+            continue
         node_spans = []
         for step in node.get("steps") or []:
             if not isinstance(step, dict) or not step.get("template"):
@@ -150,7 +154,7 @@ def task_step_view(task):
     node_rows = dict(spans)
     phase_rows = {"准备": 0, "收尾": len(rows) - 1}
     for name, node in (task.get("nodes") or {}).items():
-        if not isinstance(node, dict) or name in node_rows:
+        if not isinstance(node, dict):
             continue
         phase = node.get("_phase")
         if phase in phase_rows:

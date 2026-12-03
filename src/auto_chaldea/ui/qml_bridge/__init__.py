@@ -32,7 +32,7 @@ def _register_fa6_font():
 # QML 界面入口：两阶段加载（对照旧版先弹 ConnectDialog 的流程）——
 # 先加载连接窗口，连接成功后再加载主窗口。每个都是根 Window（嵌套
 # Window 在父窗口隐藏时不显示）。QML 文件从文件系统加载，不走 .qrc；
-# Nuitka 靠 --include-data-dir=assets=assets 打包
+# Nuitka 靠 --include-data-dir=src/auto_chaldea/ui/qml=auto_chaldea/ui/qml 打包
 def start_qml_app(app) -> int:
     # 全部控件自绘定制（ScrollBar/Dialog background 等），
     # Windows 默认 native 样式不支持 customization，必须显式 Basic
@@ -58,14 +58,14 @@ def start_qml_app(app) -> int:
         if ok and not _main_loaded:
             engine.load(str(QML_MAIN))
             if not engine.rootObjects():
-                raise RuntimeError("main.qml 加载失败，请检查 assets/qml 目录")
+                raise RuntimeError("main.qml 加载失败，请检查 ui/qml 目录")
             _main_loaded = True
 
     controller.connectFinished.connect(_load_main)
 
     engine.load(str(QML_CONNECT))
     if not engine.rootObjects():
-        raise RuntimeError("connect_window.qml 加载失败，请检查 assets/qml 目录")
+        raise RuntimeError("connect_window.qml 加载失败，请检查 ui/qml 目录")
     # controller 挂到 engine 名下且在窗口之后销毁：engine 析构按子对象
     # 顺序进行，controller 后建后删，退出阶段绑定重估时 App 不会变 null
     controller.setParent(engine)

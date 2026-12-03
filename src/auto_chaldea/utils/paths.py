@@ -4,10 +4,13 @@ from pathlib import Path
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 EXECUTABLE_ROOT = Path(sys.executable).resolve().parent
 REPO_ROOT = EXECUTABLE_ROOT if (EXECUTABLE_ROOT / "assets").is_dir() else SOURCE_ROOT
+# 包内资源随包定位（源码跑 src/auto_chaldea，冻结包跑 dist/auto_chaldea），
+# 不依赖 assets 目录存在
+AUTO_CHALDEA_DIR = Path(__file__).resolve().parents[1]
+QML_DIR = AUTO_CHALDEA_DIR / "ui" / "qml"
 ASSETS_DIR = REPO_ROOT / "assets"
 ADB_PATH = ASSETS_DIR / "platform-tools" / "adb.exe"
 TEMPLATE_DIR = ASSETS_DIR / "template"
-QML_DIR = ASSETS_DIR / "qml"
 QML_CONNECT = QML_DIR / "connect_window.qml"
 QML_MAIN = QML_DIR / "main.qml"
 DATA_DIR = REPO_ROOT / "data"
@@ -18,6 +21,7 @@ TASK_DIR = DATA_DIR / "task"
 __all__ = [
     "ADB_PATH",
     "ASSETS_DIR",
+    "AUTO_CHALDEA_DIR",
     "DATA_DIR",
     "QML_CONNECT",
     "QML_DIR",
