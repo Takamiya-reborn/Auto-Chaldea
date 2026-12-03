@@ -5,10 +5,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import (
+    Property,
     QAbstractItemModel,
     QAbstractListModel,
     QModelIndex,
-    Property,
     Qt,
     QUrl,
     Signal,
@@ -20,8 +20,18 @@ _ROLE_BASE = int(Qt.UserRole) + 1
 
 # ---- 树节点 ----
 
+
 class _Node:
-    __slots__ = ("kind", "name", "path", "relpath", "tooltip", "image_path", "children", "parent")
+    __slots__ = (
+        "children",
+        "image_path",
+        "kind",
+        "name",
+        "parent",
+        "path",
+        "relpath",
+        "tooltip",
+    )
 
     def __init__(self, kind, name, path, relpath, tooltip, image_path="", parent=None):
         self.kind = kind  # root / dir / task / template
@@ -34,7 +44,8 @@ class _Node:
         self.parent = parent
 
 
-# ---- 任务树：assets/task 下的目录与 YAML 文件 ----
+# ---- 任务树：data/task 下的目录与 YAML 文件 ----
+
 
 class TaskTreeModel(QAbstractItemModel):
     # roles 与 TemplateTreeModel 完全一致，QML 侧 delegate 通用
@@ -64,7 +75,9 @@ class TaskTreeModel(QAbstractItemModel):
     def _fill(self, parent_node, dir_path):
         if not dir_path.exists():
             return
-        entries = sorted(dir_path.iterdir(), key=lambda path: (path.is_file(), path.name))
+        entries = sorted(
+            dir_path.iterdir(), key=lambda path: (path.is_file(), path.name)
+        )
         for path in entries:
             if path.is_dir():
                 node = _Node("dir", path.name, str(path), "", "", parent=parent_node)
@@ -140,6 +153,7 @@ class TaskTreeModel(QAbstractItemModel):
 
 # ---- 模板树：assets/template 下的目录与 PNG 图像 ----
 
+
 class TemplateTreeModel(QAbstractItemModel):
     # roles 与 TaskTreeModel 完全一致，QML 侧 delegate 通用
     _ROLES = {
@@ -167,7 +181,9 @@ class TemplateTreeModel(QAbstractItemModel):
     def _fill(self, parent_node, dir_path):
         if not dir_path.exists():
             return
-        entries = sorted(dir_path.iterdir(), key=lambda path: (path.is_file(), path.name))
+        entries = sorted(
+            dir_path.iterdir(), key=lambda path: (path.is_file(), path.name)
+        )
         for path in entries:
             if path.is_dir():
                 node = _Node("dir", path.name, str(path), "", "", parent=parent_node)
@@ -176,7 +192,11 @@ class TemplateTreeModel(QAbstractItemModel):
             elif path.suffix.lower() == ".png":
                 # 与旧 TemplatesPanel 一致：为 tooltip 读一次图像尺寸
                 image = QImage(str(path))
-                size_text = f"{image.width()}×{image.height()}" if not image.isNull() else "未知尺寸"
+                size_text = (
+                    f"{image.width()}×{image.height()}"
+                    if not image.isNull()
+                    else "未知尺寸"
+                )
                 node = _Node(
                     "template",
                     path.stem,
@@ -251,6 +271,7 @@ class TemplateTreeModel(QAbstractItemModel):
 # 行数据来自 task_schema.task_step_view（keys: template/index/region/mode），
 # 结果列与运行高亮由控制器在收到 worker 信号后写入。
 
+
 class StepTableModel(QAbstractListModel):
     _ROLES = {
         _ROLE_BASE + 0: b"num",
@@ -323,7 +344,7 @@ class StepTableModel(QAbstractListModel):
             )
         self.endResetModel()
 
-    def setData(self, index, value, role=Qt.EditRole):  # noqa: N802 - Qt 命名
+    def setData(self, index, value, role=Qt.EditRole):  # - Qt 命名
         return False  # 表格仅由 Python 侧写入
 
     # ---- 控制器专用写入接口 ----
@@ -360,9 +381,7 @@ class StepTableModel(QAbstractListModel):
 
     @Property(int, notify=runningRowChanged)
     def runningRow(self):
-        return next(
-            (i for i, item in enumerate(self._rows) if item["running"]), -1
-        )
+        return next((i for i, item in enumerate(self._rows) if item["running"]), -1)
 
     def clear_results(self):
         for index, item in enumerate(self._rows):

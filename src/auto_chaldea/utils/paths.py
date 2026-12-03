@@ -7,12 +7,12 @@ REPO_ROOT = EXECUTABLE_ROOT if (EXECUTABLE_ROOT / "assets").is_dir() else SOURCE
 ASSETS_DIR = REPO_ROOT / "assets"
 ADB_PATH = ASSETS_DIR / "platform-tools" / "adb.exe"
 TEMPLATE_DIR = ASSETS_DIR / "template"
-TASK_DIR = ASSETS_DIR / "task"
 QML_DIR = ASSETS_DIR / "qml"
 QML_CONNECT = QML_DIR / "connect_window.qml"
 QML_MAIN = QML_DIR / "main.qml"
 DATA_DIR = REPO_ROOT / "data"
 SERVANT_DIR = DATA_DIR / "servants"
+TASK_DIR = DATA_DIR / "task"
 
 
 __all__ = [

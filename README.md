@@ -36,7 +36,7 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 
 ### 3. YAML 任务系统
 
-- 任务步骤以 YAML 配置，放在 `assets/task/`
+- 任务步骤以 YAML 配置，放在 `data/task/`
 - 每个步骤都可以定义模板、区域、等待、重试与超时
 - 支持 `single` / `multi` / `none` 三种识别模式
 - 支持 `Enemy1` / `Enemy2` / `Enemy3` 等内置坐标点（`Center` 为内部保留常量，yaml 不允许编写）
@@ -71,7 +71,8 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 ├── docs/
 │   └── task-yaml.md         # 任务 YAML 编写规则
 ├── data/
-│   └── servants/            # 从者档案（角色引用 → 技能/立绘/宝具模板）
+│   ├── servants/            # 从者档案（角色引用 → 技能/立绘/宝具模板）
+│   └── task/                # YAML 任务配置
 ├── src/
 │   └── auto_chaldea/
 │       ├── __init__.py
@@ -95,7 +96,6 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 ├── assets/
 │   ├── platform-tools/
 │   ├── qml/                         # QML 界面源文件
-│   ├── task/
 │   └── template/
 ├── scripts/
 │   ├── scap.py              # 开发用截图脚本，生成模板或校验画面
@@ -164,7 +164,7 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 
 ## 任务 YAML
 
-任务配置位于 `assets/task/`，推荐用内置标准周回编写（`type: flow`，连刷次数由 UI 的
+任务配置位于 `data/task/`，推荐用内置标准周回编写（`type: flow`，连刷次数由 UI 的
 「执行次数」输入驱动）：`troop` 字段按位次声明队伍（如 `troop: [所长, 摩根, 杀狐]`），
 `skill` 条目写角色引用（`skill: 杀狐/3`），由 `data/servants/` 从者档案解析为技能池
 模板并自动限定该位次的技能栏分区——技能池图标全队通用，不分区会跨从者误点；
@@ -205,7 +205,7 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 ### 2. 添加一个新任务
 
 1. 确保队伍中的从者都有档案：缺档时用 `uv run scripts/servant.py <Mooncell页面名>` 生成骨架并补技能/立绘/宝具模板
-2. 在 `assets/task/` 下新增 YAML 文件，`type: flow` 任务写好 `troop` 与每回合的 `skills` / `cards`
+2. 在 `data/task/` 下新增 YAML 文件，`type: flow` 任务写好 `troop` 与每回合的 `skills` / `cards`
 3. 将对应模板图片放进 `assets/template/`，确保与档案/YAML 中的模板名一致
 4. 启动程序后在任务列表中选择并执行
 
@@ -246,7 +246,7 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 - `src/auto_chaldea/core/task_executor.py`
 - `src/auto_chaldea/core/task_loader.py`
 - `src/auto_chaldea/utils/recognizer.py`
-- `assets/task/`
+- `data/task/`
 - `assets/template/`
 
 ## 许可证与素材声明
@@ -256,7 +256,7 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 以下内容不在上述 MIT 授权范围内，仍受其原始权利人或原始许可证约束：
 
 - `assets/template/` 中与 Fate/Grand Order 相关的截图、识别模板和游戏素材
-- `assets/task/` 中基于游戏内容制作的任务配置及相关素材
+- `data/task/` 中基于游戏内容制作的任务配置及相关素材
 - `assets/platform-tools/` 中的 Android Platform Tools 及其附带文件
 - 项目依赖、第三方库和第三方资源
 
