@@ -343,6 +343,7 @@ class StepTableModel(QAbstractListModel):
                 }
             )
         self.endResetModel()
+        self.countChanged.emit()
 
     def setData(self, index, value, role=Qt.EditRole):  # - Qt 命名
         return False  # 表格仅由 Python 侧写入
@@ -392,3 +393,12 @@ class StepTableModel(QAbstractListModel):
                 item["resultText"] = "—"
                 item["resultColor"] = "#8a97b5"
                 self._touch(index)
+
+    # 行数只读属性：QML 衔接带用它算底缘行号。rowCount 是 Q_INVOKABLE
+    # 方法，QML 绑定里不带括号读到的是函数引用，Math.min 一掺就是 NaN，
+    # int 属性把 NaN 钳成 0——底缘行号恒 0，衔接带跟着错色
+    countChanged = Signal()
+
+    @Property(int, notify=countChanged)
+    def count(self):
+        return len(self._rows)

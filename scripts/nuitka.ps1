@@ -26,6 +26,8 @@ $nuitkaArguments = @(
     "--include-qt-plugins=qml",
     "--include-data-dir=assets=assets",
     "--include-data-dir=data=data",
+    # QML 源文件随包目录打包（引擎按 paths.QML_DIR 从包内加载）
+    "--include-data-dir=src/auto_chaldea/ui/qml=auto_chaldea/ui/qml",
     "--include-data-files=assets/platform-tools/adb.exe=assets/platform-tools/adb.exe",
     "--include-data-files=assets/platform-tools/AdbWinApi.dll=assets/platform-tools/AdbWinApi.dll",
     "--include-data-files=assets/platform-tools/AdbWinUsbApi.dll=assets/platform-tools/AdbWinUsbApi.dll",

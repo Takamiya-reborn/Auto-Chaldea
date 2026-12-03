@@ -47,17 +47,21 @@ Item {
             - colNum - colIndex - colRegion - colMode - colResult
         readonly property int rowPx: 28
 
-        // 底部衔接带跟随的行：视口底缘切到的行（内容不满一屏时即最后一行）。
-        // ceil - 1 = 与底缘相交的行下标；内容不足时越界值钳到末行
+        // 底部衔接带跟随的行：视口底缘切到的行（内容不满一屏时越界值钳到
+        // 末行）。ceil - 1 = 与底缘相交的行下标；行数用 count 属性——
+        // rowCount 是方法，绑定里当属性读得到的是函数引用
         readonly property int bottomRow: Math.min(
             Math.ceil((table.contentY + table.height) / tableFrame.rowPx) - 1,
-            App.stepModel.rowCount - 1
+            App.stepModel.count - 1
         )
         // 隔行底色（偶/奇行），行 delegate 与底部衔接带共用同一组字面值
         readonly property color rowEven: "#f7f2e4"
         readonly property color rowOdd: "#efe7d2"
-        // 带色延续行色（执行行则延续琥珀金），行色与圆角区不再断层
+        // 带色延续行色（执行行则延续琥珀金），行色与圆角区不再断层。
+        // 视口底缘超出内容（内容不满一屏，或滚动到底后下方仍有空区）时
+        // 底缘没有可衔接的行，用框底色融入空区，避免冒出孤立的行色条
         readonly property color capColor: bottomRow < 0 ? Theme.creamTop
+            : table.contentY + table.height > table.contentHeight ? Theme.creamTop
             : bottomRow === App.stepModel.runningRow ? Theme.attention
             : bottomRow % 2 === 0 ? tableFrame.rowEven : tableFrame.rowOdd
 
