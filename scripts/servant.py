@@ -1,5 +1,7 @@
 # 从 Mooncell 生成从者档案骨架：python scripts/servant.py <Mooncell页面名>
 # 参数即 https://fgo.wiki/w/<参数> 的页面名（支持重定向页，如 杀狐 → 光之高扬斯卡娅）。
+# 名称按 wiki 页面名取：页面标题带括号后缀时（同名不同职介，如 幼体／提亚马特(Archer)）
+# 含后缀，避免与本体档案的名称/昵称键冲突。
 # 自动字段：名称/昵称/职介/灵基名单/技能名注释
 # 人工字段：立绘/图标/模板 映射（骨架里全部 null，生成后按提示补截图归属）
 #
@@ -124,6 +126,14 @@ def parse_servant(title, text):
         raise SystemExit(f"页面 {title!r} 不是从者页面（没有 基础数值 模板）")
 
     name = (base.get("中文名") or title).strip()
+    # 页面标题在 中文名 之外带括号后缀（同名不同职介，如 幼体／提亚马特(Archer)）
+    # 时，名称按 wiki 页面名（含后缀）取，避免与本体档案的键冲突
+    if (
+        title != name
+        and title.startswith(name)
+        and re.search(r"[（(][^）)]*[)）]$", title)
+    ):
+        name = title
     class_name = (base.get("职阶") or "").strip()
     if not class_name:
         raise SystemExit(f"页面 {title!r} 缺少 职阶 字段")
@@ -182,8 +192,6 @@ def build_yaml(info):
     if info["aliases"]:
         lines.append(f"昵称: [{', '.join(info['aliases'])}]")
     lines.append(f"职介: {info['class']}")
-    lines.append("")
-    lines.append(f"角色池目录: {info['name']}")
     lines.append("")
     lines.append("灵基:")
     for stage in info["stages"]:
@@ -369,7 +377,9 @@ def main():
         description="从 Mooncell 页面生成 data/servants/<职介>/<名称>.yaml 档案骨架"
     )
     parser.add_argument("page", help="Mooncell 页面名（https://fgo.wiki/w/<页面名>）")
-    parser.add_argument("--force", action="store_true", help="已有档案时覆盖重建（丢手工编辑）")
+    parser.add_argument(
+        "--force", action="store_true", help="已有档案时覆盖重建（丢手工编辑）"
+    )
     parser.add_argument("--print", action="store_true", help="只打印骨架，不写文件")
     args = parser.parse_args()
 

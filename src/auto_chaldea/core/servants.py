@@ -74,7 +74,6 @@ class Servant:
         if isinstance(aliases, str):
             aliases = [aliases]
         self.aliases = [str(alias).strip() for alias in aliases if str(alias).strip()]
-        self.portrait_dir = str(data.get("角色池目录") or self.name).strip()
 
         forms = data.get("灵基")
         if not isinstance(forms, list) or not forms:
@@ -257,7 +256,7 @@ def resolve_target(ref):
     servant = db.resolve(parts[0])
     if servant is None:
         return None
-    directory = servant.portrait_dir
+    directory = servant.name
     if len(parts) == 1:
         names = []
         for form in servant.forms:
