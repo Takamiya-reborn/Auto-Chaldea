@@ -1,0 +1,16 @@
+task_name: 较高配双水梣 + 姑姑
+prerequisite: 水梣的要求比较高，如果是压力好友的，请把好友的梣放在1号位，姑姑拿来凑三红卡，配置不够高的话需要先手打几把，点了树才能过本
+troop: [梣, 梣, 姑姑]
+type: flow
+turns:
+  1:
+    skills:
+      - skill: 1号位梣/1
+      - skill: 1号位梣/2
+      - skill: 2号位梣/1
+      - skill: 2号位梣/2
+      - skill: 姑姑/1
+    cards:
+      - np: 姑姑
+      - np: 2号位梣
+      - np: 1号位梣

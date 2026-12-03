@@ -3,6 +3,8 @@
 # 名称按 wiki 页面名取：页面标题带括号后缀时（同名不同职介，如 幼体／提亚马特(Archer)）
 # 含后缀，避免与本体档案的名称/昵称键冲突。
 # 自动字段：名称/昵称/职介/灵基名单/技能名注释
+# 名字字段里的 wiki 标记自动还原成显示文本：{{黑幕|X}}/{{ruby|X|...}} 取 X，
+# 删 HTML 注释/标签，[[链接]] 取显示文本（如 山鲁佐德/志度内的卡面名带标记）
 # 人工字段：立绘/图标/模板 映射（骨架里全部 null，生成后按提示补截图归属）
 #
 #   python scripts/servant.py 光之高扬斯卡娅            # 生成档案
@@ -93,6 +95,21 @@ def block_params(block):
     return params
 
 
+def clean_markup(value):
+    # 名字字段里的 Mooncell 内联标记还原为显示文本；嵌套模板循环处理到不再变化
+    value = re.sub(r"<!--.*?-->", "", value, flags=re.S)
+    while True:
+        cleaned = re.sub(r"\{\{ruby\|([^{}|]+)[^{}]*\}\}", r"\1", value)
+        cleaned = re.sub(r"\{\{黑幕\|([^{}]+)\}\}", r"\1", cleaned)
+        if cleaned == value:
+            break
+        value = cleaned
+    value = re.sub(r"\[\[([^|\]]*)\|([^\]]*)\]\]", r"\2", value)
+    value = re.sub(r"\[\[([^\]]*)\]\]", r"\1", value)
+    value = re.sub(r"<[^>]*>", "", value)
+    return value.strip()
+
+
 def parse_skill_names(text):
     # '''技能N（开放条件）''' 标记槽位；{{持有技能|分类|中文名|...}} 收集中文名，
     # 同槽位多个 = 强化链（含 Mooncell tabber 分形态描述）
@@ -103,7 +120,7 @@ def parse_skill_names(text):
             current = match.group(1)
             slots.setdefault(current, [])
         elif current:
-            name = match.group(3).strip()
+            name = clean_markup(match.group(3))
             if name and name not in slots[current]:
                 slots[current].append(name)
     return slots
@@ -113,7 +130,7 @@ def parse_np_names(text):
     # {{宝具|中文名=...}} 取宝具名；多个 = 强化链（灵根强化前后名字不同）
     names = []
     for block in template_blocks(text, "{{宝具\n"):
-        name = (block_params(block).get("中文名") or "").strip()
+        name = clean_markup(block_params(block).get("中文名") or "")
         if name and name not in names:
             names.append(name)
     return names
@@ -125,7 +142,7 @@ def parse_servant(title, text):
     if not base:
         raise SystemExit(f"页面 {title!r} 不是从者页面（没有 基础数值 模板）")
 
-    name = (base.get("中文名") or title).strip()
+    name = clean_markup(base.get("中文名") or title)
     # 页面标题在 中文名 之外带括号后缀（同名不同职介，如 幼体／提亚马特(Archer)）
     # 时，名称按 wiki 页面名（含后缀）取，避免与本体档案的键冲突
     if (
@@ -138,16 +155,18 @@ def parse_servant(title, text):
     if not class_name:
         raise SystemExit(f"页面 {title!r} 缺少 职阶 字段")
     aliases = [
-        a.strip() for a in re.split(r"[,，、]", base.get("昵称") or "") if a.strip()
+        clean_markup(a)
+        for a in re.split(r"[,，、]", base.get("昵称") or "")
+        if a.strip()
     ]
 
     # 各阶段显示名：优先中文卡面名N（不同阶段不同名字的从者，如 U－奥尔加玛丽）
-    battle_name = base.get("中文战斗名") or name
+    battle_name = clean_markup(base.get("中文战斗名") or name)
     stage_names = {
-        1: base.get("中文卡面名") or battle_name,
-        2: base.get("中文卡面名2") or base.get("中文卡面名") or battle_name,
-        3: base.get("中文卡面名3") or battle_name,
-        4: base.get("中文卡面名4") or battle_name,
+        1: clean_markup(base.get("中文卡面名") or battle_name),
+        2: clean_markup(base.get("中文卡面名2") or base.get("中文卡面名") or battle_name),
+        3: clean_markup(base.get("中文卡面名3") or battle_name),
+        4: clean_markup(base.get("中文卡面名4") or battle_name),
     }
 
     # 立绘N：第N阶段 → 灵基条目；其余标签（简易灵衣：X、扩大版等）→ 灵衣/变体条目
@@ -162,8 +181,8 @@ def parse_servant(title, text):
         else:
             # 灵衣卡面名可能单独给出（如 C.I.E.L 无眼镜模式 → 中文卡面名6）
             index = re.search(r"\d+", key).group() if re.search(r"\d+", key) else ""
-            extra_name = base.get(f"中文卡面名{index}") or stage_names[1]
-            extras.append((label, extra_name))
+            extra_name = clean_markup(base.get(f"中文卡面名{index}") or "") or stage_names[1]
+            extras.append((clean_markup(label), extra_name))
 
     stages = [
         {"阶段": number, "名称": stage_names[number].strip()}

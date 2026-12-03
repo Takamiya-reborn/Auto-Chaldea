@@ -27,6 +27,12 @@ REGION_ALIASES = {
     "1号位": (40, 480, 320, 720),
     "2号位": (330, 480, 620, 720),
     "3号位": (640, 480, 940, 720),
+    # 宝具卡槽分区：发牌区里各从者位次的宝具卡固定位置（宝具卡不走普通指令
+    # 卡槽位），由 flow 的 np 条目按从者位次自动限定，yaml 不手写。
+    # 1280x720 基准，2026-12-03 实测（冠位戴冠战截图模板匹配验证）
+    "1号宝具": (290, 70, 542, 350),
+    "2号宝具": (542, 70, 758, 350),
+    "3号宝具": (758, 70, 995, 350),
     "右下": (
         DEFAULT_SCREEN_WIDTH // 2,
         DEFAULT_SCREEN_HEIGHT // 2,
@@ -46,7 +52,13 @@ def normalize_region(region):
         if not region:
             return None
         if region in REGION_ALIASES:
-            return REGION_ALIASES[region]
+            coords = REGION_ALIASES[region]
+            if coords is None:
+                raise ValueError(
+                    f"区域别名 {region!r} 的坐标尚未实测填写"
+                    f"（task_schema.py 的 REGION_ALIASES，1280x720 基准）"
+                )
+            return coords
         values = [item.strip() for item in region.split(",")]
         if len(values) != 4:
             raise ValueError(f"Invalid region value: {region!r}")

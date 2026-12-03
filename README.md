@@ -168,7 +168,8 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 「执行次数」输入驱动）：`troop` 字段按位次声明队伍（如 `troop: [所长, 摩根, 杀狐]`），
 `skill` 条目写角色引用（`skill: 杀狐/3`），由 `data/servants/` 从者档案解析为技能池
 模板并自动限定该位次的技能栏分区——技能池图标全队通用，不分区会跨从者误点；
-同名从者占两位次（自出 + 助战）时用 `1号位所长/2` 这样的前缀消歧。
+`np` 条目写角色引用（`np: 梣`），自动限定该位次的宝具卡槽分区；同名从者占两位次
+（自出 + 助战）时用 `1号位所长/2` 这样的前缀消歧。
 特殊流程可手写 `nodes` 节点图（`type: nodes`），客制化程度高但编写难度大。
 完整编写规则、字段说明与示例见 [docs/task-yaml.md](docs/task-yaml.md)。
 

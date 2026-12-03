@@ -273,7 +273,10 @@ def _battle_steps(battle, troop):
             if isinstance(entry, dict) and entry.get("np"):
                 # 宝具：np 值为字符串或列表（候选范围，任一命中）。各项优先按
                 # 角色引用走档案（宝具模板列表，强化改名并列任一命中），不是
-                # 已登记角色时按原始模板名处理；宝具点击后紧接选卡，无需中央点击
+                # 已登记角色时按原始模板名处理；宝具点击后紧接选卡，无需中央点击。
+                # 名字可带 N号位 前缀指定副本：宝具卡槽按从者位次固定，识别
+                # 区域自动限定为该位次的宝具卡槽分区（同名多副本宝具卡面相同，
+                # 模板区分不了位次，靠分区区分）
                 refs = entry["np"]
                 if isinstance(refs, str):
                     refs = [refs]
@@ -287,11 +290,28 @@ def _battle_steps(battle, troop):
                     )
                 names = [piece for ref in refs for piece in _split_names(ref)]
                 templates = []
+                zone = None
                 for name in names:
-                    resolved = servants.resolve_np(name)
-                    templates.extend(
-                        resolved if resolved is not None else [f"宝具/{name}"]
-                    )
+                    ref, position = _split_position_prefix(name)
+                    resolved = servants.resolve_np(ref)
+                    if resolved is None:
+                        if position is not None:
+                            raise ValueError(
+                                f"np 引用 {name!r}：{ref!r} 不是已登记角色，"
+                                f"N号位 前缀只用于 troop 中的从者"
+                            )
+                        templates.append(f"宝具/{ref}")
+                        continue
+                    templates.extend(resolved)
+                    resolved_zone = _np_zone(ref, position, troop, name)
+                    if resolved_zone is not None:
+                        if zone is not None and zone != resolved_zone:
+                            raise ValueError(
+                                f"np {refs!r}：候选 {name!r} 的宝具卡槽分区为 "
+                                f"{resolved_zone}号宝具，与 {zone}号宝具 不一致，"
+                                f"请拆成多个 np 条目"
+                            )
+                        zone = resolved_zone
                 # 逐项解析可能重复（角色 + 模板名混写），保序去重
                 templates = list(dict.fromkeys(templates))
                 np_step = {
@@ -301,6 +321,8 @@ def _battle_steps(battle, troop):
                     "_label": "宝",
                     "step_interval": _CARD_STEP_INTERVAL,
                 }
+                if zone is not None:
+                    np_step["region"] = f"{zone}号宝具"
                 if len(templates) > 1:
                     np_step["mode"] = "multi"
                     np_step["count"] = 1
@@ -494,6 +516,34 @@ def _troop_zone(servant_name, position, troop, original_ref):
     if position not in positions:
         raise ValueError(
             f"skill 引用 {original_ref!r}：troop 的 {position}号位 不是 "
+            f"{servant_name!r}（它在 {positions} 位）"
+        )
+    return position
+
+
+# 宝具引用 → 宝具卡槽位次：宝具卡槽按从者位次固定，对照 troop 校验。
+# 同名多副本（宝具卡面相同，模板区分不了位次）必须带 N号位 前缀消歧；
+# 从者不在 troop 中时返回 None（无法定位卡槽，全屏识别兜底）
+def _np_zone(servant_name, position, troop, original_ref):
+    positions = troop.get(servants.normalize_name(servant_name)) or []
+    if not positions:
+        if position is not None:
+            raise ValueError(
+                f"np 引用 {original_ref!r}：{servant_name!r} 不在 troop 中，"
+                f"无法定位宝具卡槽；请把该从者加进 troop 或去掉 N号位 前缀"
+            )
+        return None
+    if position is None:
+        if len(positions) > 1:
+            raise ValueError(
+                f"np 引用 {original_ref!r}：{servant_name!r} 占 troop 多个位次 "
+                f"{positions}（自出/助战同名副本），请用 N号位 前缀消歧，"
+                f"如 {positions[0]}号位{servant_name!r}"
+            )
+        return positions[0]
+    if position not in positions:
+        raise ValueError(
+            f"np 引用 {original_ref!r}：troop 的 {position}号位 不是 "
             f"{servant_name!r}（它在 {positions} 位）"
         )
     return position
