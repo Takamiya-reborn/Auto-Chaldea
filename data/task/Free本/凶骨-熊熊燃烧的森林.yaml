@@ -1,0 +1,27 @@
+task_name: 凶骨-熊熊燃烧的森林
+prerequisite: 带几个自充100的角色宝具三连发，这里选的是尼托、妖兰、所长，别忘了穿掉落礼装
+troop: [尼托, 妖兰, 所长]
+type: flow
+turns:
+  1:
+    skills:
+      - skill: 尼托/2
+    cards:
+      - np: 尼托
+      - all
+      - all
+  2:
+    skills:
+      - skill: 妖兰/1
+      - skill: 妖兰/3
+    cards:
+      - np: 妖兰
+      - all
+      - all
+  3:
+    skills:
+      - skill: 所长/1
+    cards:
+      - buster
+      - quick
+      - arts
