@@ -14,13 +14,13 @@ turns:
       - skill: 1号位所长/3
       - skill: 1号位所长/1
       - skill: 奥伯龙/2
-        target: [奥尔加玛丽/1, 奥尔加玛丽/2] # 1/2 灵基立绘任一
+        target: [所长/1, 所长/2] # 1/2 灵基立绘任一
       - skill: 奥伯龙/3
-        target: [奥尔加玛丽/1, 奥尔加玛丽/2]
+        target: [所长/1, 所长/2]
       - skill: 3号位所长/3
       - skill: 3号位所长/2
       - skill: 3号位所长/1
     cards:
-      - np: 所长
+      - np: 3号位所长
       - buster
       - buster
