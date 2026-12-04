@@ -10,6 +10,8 @@ turns:
       - skill: 2号位梣/1
       - skill: 2号位梣/2
       - skill: 姑姑/1
+      - skill: 姑姑/2
+      - skill: 姑姑/3
       - master: 1
     cards:
       - np: 姑姑

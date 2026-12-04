@@ -434,9 +434,6 @@ def _skill_steps(skill, troop):
             f"(target is a sub-step field on the entry): {skill!r}"
         )
 
-    if skill.get("threshold") is not None:
-        step["threshold"] = skill["threshold"]
-
     steps = [step]
     body = step
     if master_number is not None:

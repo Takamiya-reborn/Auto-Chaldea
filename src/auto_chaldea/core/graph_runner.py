@@ -317,7 +317,6 @@ def _scan_candidates(
             adb_path=adb_path,
             template_dir=template_dir,
             region=normalize_region(node.get("region")),
-            threshold=float(node.get("threshold") or 0.7),
             # 匹配区域与模板的最大平均色差：过滤"结构一致、仅灰度差异"的
             # 灰化目标（如苹果用完后的图标），缺省不过滤
             max_color_diff=node.get("max_color_diff"),
