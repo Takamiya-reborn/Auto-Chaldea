@@ -4,7 +4,6 @@
 # null 字段 = 待截图登记：档案可以留空慢慢补，只有任务引用到时才会报错。
 
 import re
-from pathlib import Path
 
 import yaml
 
@@ -85,13 +84,17 @@ class Servant:
             self.forms.append(
                 {
                     "名称": str(form["名称"]).strip(),
-                    "立绘": _portrait_names(form.get("立绘"), f"{path} 灵基第{index}条 立绘"),
+                    "立绘": _portrait_names(
+                        form.get("立绘"), f"{path} 灵基第{index}条 立绘"
+                    ),
                     "技能组": form.get("技能组"),
                 }
             )
 
         self.skills = self._load_skills(data.get("技能"))
-        self.np_templates = _portrait_names(data.get("宝具", {}).get("模板"), f"{path} 宝具 模板")
+        self.np_templates = _portrait_names(
+            data.get("宝具", {}).get("模板"), f"{path} 宝具 模板"
+        )
 
         # 分组技能时，每条灵基必须声明有效的 技能组；单技能组档案忽略该字段
         if None not in self.skills:
@@ -106,7 +109,9 @@ class Servant:
         if not isinstance(value, dict) or not value:
             raise ValueError(f"{self.path}: 技能 须为非空映射")
         # 顶层键全是 1/2/3 → 单技能组；否则键为技能组名
-        groups = {None: value} if {str(key) for key in value} <= set(SKILL_SLOTS) else value
+        groups = (
+            {None: value} if {str(key) for key in value} <= set(SKILL_SLOTS) else value
+        )
         parsed = {}
         for group, slots in groups.items():
             if not isinstance(slots, dict):
@@ -124,13 +129,17 @@ class Servant:
     def keys(self):
         return [self.name, *self.aliases]
 
+    def __iter__(self):
+        # 迭代即遍历引用键（名称 + 昵称），ServantDB 直接 for key in servant
+        return iter(self.keys())
+
 
 class ServantDB:
     # 名称 + 昵称 → 档案；键冲突即失败（引用歧义在加载期暴露）
     def __init__(self, servants):
         self._by_key = {}
         for servant in servants:
-            for key in servant.keys():
+            for key in servant:
                 normalized = normalize_name(key)
                 if not normalized:
                     continue
@@ -176,9 +185,7 @@ def resolve_skill(ref):
     elif len(parts) == 3:
         name, group_name, slot = parts
     else:
-        raise ValueError(
-            f"skill 引用 {ref!r} 须为 名字/技能号 或 名字/技能组/技能号"
-        )
+        raise ValueError(f"skill 引用 {ref!r} 须为 名字/技能号 或 名字/技能组/技能号")
     if slot not in SKILL_SLOTS:
         raise ValueError(f"skill 引用 {ref!r} 的技能号须为 1/2/3，got {slot!r}")
     servant = db.resolve(name)
@@ -225,9 +232,7 @@ def resolve_troop(entries):
     # （自出 + 助战）合法，此时一个名字对应多个位次，
     # 引用其技能时须写 "N号位名字/技能号" 前缀消歧
     if not isinstance(entries, list) or not 1 <= len(entries) <= 3:
-        raise ValueError(
-            f"troop 须为位次顺序的从者名列表（1-3 人）: {entries!r}"
-        )
+        raise ValueError(f"troop 须为位次顺序的从者名列表（1-3 人）: {entries!r}")
     db = load_servants()
     positions = {}
     for position, entry in enumerate(entries, 1):
@@ -239,7 +244,7 @@ def resolve_troop(entries):
                 f"troop 第{position}位 {entry!r}：未登记的角色，"
                 f"已登记：{db.registered_keys()}"
             )
-        for key in servant.keys():
+        for key in servant:
             positions.setdefault(normalize_name(key), []).append(position)
     return positions
 
@@ -247,7 +252,7 @@ def resolve_troop(entries):
 def resolve_target(ref):
     # 角色引用 → 角色池模板列表；非角色引用返回 None（调用方按原始模板路径处理）
     # 名字            → 该角色全部已登记立绘（多形态并列，任一命中）
-    # 名字/立绘编号    → 指定立绘编号
+    # 名字/灵基序号    → 指定灵基第 N 条，取该条已登记立绘（如 奥尔加玛丽/1）
     # 名字/形态名      → 按灵基显示名或立绘文件名过滤（如 摩根/冬之女王）
     db = load_servants()
     parts = [part.strip() for part in str(ref).split("/")]
@@ -271,31 +276,38 @@ def resolve_target(ref):
     else:
         selector = parts[1]
         if selector.isdigit():
-            registered = sorted(
-                {
-                    portrait
-                    for form in servant.forms
-                    for portrait in form["立绘"] or []
-                }
-            )
-            if selector not in registered:
+            index = int(selector)
+            if not 1 <= index <= len(servant.forms):
                 raise ValueError(
-                    f"target {ref!r}：{servant.name} 未登记立绘 {selector}，"
-                    f"已登记：{registered}"
+                    f"target {ref!r}：{servant.name} 只有 {len(servant.forms)} 条灵基，"
+                    f"没有第 {index} 条"
                 )
-            names = [selector]
+            names = servant.forms[index - 1]["立绘"] or []
+            if not names:
+                raise ValueError(
+                    f"target {ref!r}：{servant.name} 灵基第 {index} 条"
+                    f"（{servant.forms[index - 1]['名称']}）的立绘未登记"
+                    f"（{servant.path.name}），请先补 角色池 截图并填入档案"
+                )
         else:
             matched = []
             for form in servant.forms:
                 portraits = form["立绘"] or []
-                if normalize_name(selector) == normalize_name(form["名称"]) or selector in portraits:
+                if (
+                    normalize_name(selector) == normalize_name(form["名称"])
+                    or selector in portraits
+                ):
                     for portrait in portraits:
                         if portrait not in matched:
                             matched.append(portrait)
             if not matched:
+                available = [
+                    f"{index}:{form['名称']}"
+                    for index, form in enumerate(servant.forms, start=1)
+                ]
                 raise ValueError(
-                    f"target {ref!r}：{servant.name} 没有形态或立绘 {selector!r}，"
-                    f"可用形态：{sorted({form['名称'] for form in servant.forms})}"
+                    f"target {ref!r}：{servant.name} 没有形态 {selector!r}，"
+                    f"可用灵基：{available}"
                 )
             names = matched
     return [f"角色池/{directory}/{name}" for name in names]

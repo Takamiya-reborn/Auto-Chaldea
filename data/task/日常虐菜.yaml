@@ -9,9 +9,9 @@ turns:
       - skill: 终结的伊丽莎白/2
       - skill: 所长/2
       - skill: 杀狐/2
-        target: 奥尔加玛丽/1
+        target: 所长/1
       - skill: 杀狐/3
-        target: 奥尔加玛丽/1
+        target: 所长/1
     cards:
       - np: 所长
       - all
@@ -20,9 +20,9 @@ turns:
     skills:
       - skill: 所长/1
       - skill: 杀狐/1
-        target: 奥尔加玛丽/1
+        target: 所长/1
       - master: 3
-        target: 奥尔加玛丽/1
+        target: 所长/1
       - skill: 所长/2
       - skill: 所长/3
     cards:
