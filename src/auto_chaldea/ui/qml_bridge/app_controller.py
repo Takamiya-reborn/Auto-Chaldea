@@ -465,9 +465,14 @@ class AppController(QObject):
     def _on_skip_consumed(self):
         self._set_status("运行中", FGO["accent"])
 
-    # store 信号：新一轮周回开始——清空上一轮结果，避免旧状态覆盖堆积
+    # store 信号：新一轮周回开始——清空上一轮结果，避免旧状态覆盖堆积；
+    # 高亮预置到「准备」锚点行，轮间空档（连续出击完成 → 选助战识别）
+    # 也保持高亮，直到该行 running 事件补写「运行中」
     def _on_run_started(self, _run):
         self._step_model.clear_results()
+        self._running_row = 0
+        self.runningRowChanged.emit()
+        self._step_model.set_running_row(0)
         self._set_status("运行中", FGO["accent"])
 
     # store 信号：任意键变更——仅刷新「第 X/Y 轮」前缀
@@ -476,8 +481,10 @@ class AppController(QObject):
 
     # 图执行进度 → 表格行：节点子步骤按映射找到行，高亮运行中的行并
     # 写入结果列；无子步骤的节点（选助战、结算等）也回报锚点行进度。
-    # 终态（执行完/超时/跳过/失败）随即撤高亮——琥珀金在当前步执行完毕
-    # 就离开该行（结果列保留终态文字），不滞留到下一步识别命中才跳走
+    # 终态（执行完/超时/跳过/失败）写完结果列后立刻把高亮移交下一行：
+    # 下一行的识别等待期也保持高亮，不留无高亮空档——该行识别命中时
+    # running 事件补写「运行中」；跨节点回环时高亮会被下一行 running
+    # 纠正到实际行。已是末行则直接撤高亮（随后收尾/结束信号接管）
     def _on_node_step(self, node, position, status):
         rows = self._step_rows.get(node)
         if not rows or not 0 <= position < len(rows):
@@ -498,6 +505,17 @@ class AppController(QObject):
         else:
             self._step_model.set_result(row, "未匹配", FGO["danger"])
         if self._running_row == row:
+            self._advance_running_row(row)
+
+    # 终态后高亮移交 row+1；越界（末行）则撤高亮。此时下一行尚未识别
+    # 命中，只亮行不写结果列——「运行中」留给 running 事件写
+    def _advance_running_row(self, row):
+        nxt = row + 1
+        if nxt < self._step_model.rowCount():
+            self._running_row = nxt
+            self.runningRowChanged.emit()
+            self._step_model.set_running_row(nxt)
+        else:
             self._running_row = -1
             self.runningRowChanged.emit()
             self._step_model.clear_running_row()
