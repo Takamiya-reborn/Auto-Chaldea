@@ -1,13 +1,16 @@
 # 从者档案：data/servants/<职介>/<名称>.yaml
 # 为技能条目（skill）、选目标（target）、宝具（np）提供「角色引用 → 模板路径」的
-# 解析；编写规则与档案字段说明见 docs/task-yail.md 的「从者档案」一节。
+# 解析；编写规则与档案字段说明见 docs/task-yaml.md 的「从者档案」一节。
 # null 字段 = 待截图登记：档案可以留空慢慢补，只有任务引用到时才会报错。
+# 角色池截图命名：portraitN.png / avatarN.png = 灵基第 N 阶段立绘/头像，
+# portrait_形态名.png / avatar_形态名.png = 灵衣/变体；
+# 立绘填数字/形态名（或留 null）时自动按此约定映射，avatar 仅供后续场景引用
 
 import re
 
 import yaml
 
-from auto_chaldea.utils.paths import SERVANT_DIR
+from auto_chaldea.utils.paths import SERVANT_DIR, TEMPLATE_DIR
 
 SKILL_SLOTS = ("1", "2", "3")
 
@@ -46,14 +49,27 @@ def _portrait_names(value, context):
         or not all(isinstance(name, (str, int)) and str(name).strip() for name in names)
     ):
         raise ValueError(f"{context}: 须为文件名或文件名列表，got {value!r}")
-    # 全角/半角逗号视为分隔符（中文输入习惯）：模板: [A，B] 会被 YAML 解析成
-    # 含一个字符串的列表，这里再拆开成并列模板，避免拼出带逗号的垃圾模板名
+    # 单字符串里按半角逗号拆分（无括号简写 模板: A, B）；全角逗号不拆——
+    # 宝具名本身含全角逗号（吾坚毅之子啊，必抗创世之理）
     return [
         piece
         for name in names
-        for piece in re.split(r"[,，]", str(name).strip())
+        for piece in re.split(r",", str(name).strip())
         if piece
     ]
+
+
+def _portrait_stem(name, directory, index):
+    # 立绘登记值 → 角色池模板文件 stem：
+    #   数字（灵基阶段号）→ portraitN；形态名（灵衣/变体）→ portrait_形态名
+    # 未登记（null）时按灵基序号兜底：portrait<N>.png 已存在即视为登记
+    if name is None:
+        stem = f"portrait{index}"
+        if (TEMPLATE_DIR / "角色池" / directory / f"{stem}.png").exists():
+            return stem
+        return None
+    value = str(name).strip()
+    return f"portrait{value}" if value.isdigit() else f"portrait_{value}"
 
 
 class Servant:
@@ -262,16 +278,25 @@ def resolve_target(ref):
     if servant is None:
         return None
     directory = servant.name
+
+    def stems(form, index):
+        # 灵基条目的立绘登记值 → 模板 stem 列表（登记值本身保留，供 形态名 过滤）
+        values = form["立绘"]
+        if values is None:
+            auto = _portrait_stem(None, directory, index)
+            return [auto] if auto else []
+        return [_portrait_stem(value, directory, index) for value in values]
+
     if len(parts) == 1:
         names = []
-        for form in servant.forms:
-            for portrait in form["立绘"] or []:
-                if portrait not in names:
-                    names.append(portrait)
+        for index, form in enumerate(servant.forms, start=1):
+            for stem in stems(form, index):
+                if stem not in names:
+                    names.append(stem)
         if not names:
             raise ValueError(
                 f"target {ref!r}：{servant.name} 的灵基立绘均未登记"
-                f"（{servant.path.name}），请先补 角色池 截图并填入档案"
+                f"（{servant.path.name}），请先补 角色池/portraitN.png 截图"
             )
     else:
         selector = parts[1]
@@ -282,24 +307,24 @@ def resolve_target(ref):
                     f"target {ref!r}：{servant.name} 只有 {len(servant.forms)} 条灵基，"
                     f"没有第 {index} 条"
                 )
-            names = servant.forms[index - 1]["立绘"] or []
+            names = stems(servant.forms[index - 1], index)
             if not names:
                 raise ValueError(
                     f"target {ref!r}：{servant.name} 灵基第 {index} 条"
                     f"（{servant.forms[index - 1]['名称']}）的立绘未登记"
-                    f"（{servant.path.name}），请先补 角色池 截图并填入档案"
+                    f"（{servant.path.name}），请先补 角色池/portrait{index}.png 截图"
                 )
         else:
             matched = []
-            for form in servant.forms:
+            for index, form in enumerate(servant.forms, start=1):
                 portraits = form["立绘"] or []
                 if (
                     normalize_name(selector) == normalize_name(form["名称"])
                     or selector in portraits
                 ):
-                    for portrait in portraits:
-                        if portrait not in matched:
-                            matched.append(portrait)
+                    for stem in stems(form, index):
+                        if stem not in matched:
+                            matched.append(stem)
             if not matched:
                 available = [
                     f"{index}:{form['名称']}"
@@ -315,6 +340,7 @@ def resolve_target(ref):
 
 def resolve_np(name):
     # 角色引用 → 宝具模板列表（强化改名并列，任一命中）；非角色引用返回 None
+    # 宝具卡面按角色归档：角色池/<角色名>/宝具/<宝具名>.png，宝具名即档案 模板 值
     db = load_servants()
     servant = db.resolve(name)
     if servant is None:
@@ -322,6 +348,9 @@ def resolve_np(name):
     if not servant.np_templates:
         raise ValueError(
             f"np {name!r}：{servant.name} 的宝具模板未登记"
-            f"（{servant.path.name}），请先补 宝具 截图并填入档案"
+            f"（{servant.path.name}），请先截 角色池/{servant.name}/宝具/ 卡面"
+            f"并在 宝具.模板 填宝具名"
         )
-    return [f"宝具/{template}" for template in servant.np_templates]
+    return [
+        f"角色池/{servant.name}/宝具/{template}" for template in servant.np_templates
+    ]

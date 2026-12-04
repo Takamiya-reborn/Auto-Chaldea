@@ -88,8 +88,6 @@ def _label_part(part):
     colors = {"基本/buster": "红", "基本/quick": "绿", "基本/arts": "蓝"}
     if key in colors:
         return colors[key]
-    if key.startswith("宝具/"):
-        return "宝"
     if key == "基本/attack":
         return "攻击"
     return key
@@ -138,6 +136,12 @@ def task_step_view(task):
             if not isinstance(step, dict) or not step.get("template"):
                 continue
             for expanded in expand_named_steps([step]):
+                # _merge_prev：本步骤与上一步共用同一显示行（如御主技能的
+                # 菜单点击 + 坐标点击合并为「御主技能<N>」一行），执行进度
+                # 的两个 position 都映射到该行
+                if expanded.get("_merge_prev") and node_spans:
+                    node_spans.append(node_spans[-1])
+                    continue
                 row = dict(expanded)
                 # 技能条目展开时带 _label（角色/技能号），表格优先显示；
                 # 其余按模板路径翻译友好名

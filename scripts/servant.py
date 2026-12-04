@@ -11,6 +11,7 @@
 #   python scripts/servant.py 杀狐 --print              # 只打印不落盘
 #   python scripts/servant.py 摩根                      # 档案已存在时合并更新（见下）
 #   python scripts/servant.py 摩根 --force              # 覆盖重建（丢手工编辑，慎用）
+#   python scripts/servant.py check                     # 模板体检（引用缺失/孤儿截图/头像配对）
 #
 # 已有档案时的合并更新规则（游戏版本更新后重跑同一页面即可）：
 #   昵称：本地与 wiki 取并集，本地已有的顺序不变
@@ -97,7 +98,7 @@ def block_params(block):
 
 def clean_markup(value):
     # 名字字段里的 Mooncell 内联标记还原为显示文本；嵌套模板循环处理到不再变化
-    value = re.sub(r"<!--.*?-->", "", value, flags=re.S)
+    value = re.sub(r"<!--.*?-->", "", value, flags=re.DOTALL)
     while True:
         cleaned = re.sub(r"\{\{ruby\|([^{}|]+)[^{}]*\}\}", r"\1", value)
         cleaned = re.sub(r"\{\{黑幕\|([^{}]+)\}\}", r"\1", cleaned)
@@ -164,7 +165,9 @@ def parse_servant(title, text):
     battle_name = clean_markup(base.get("中文战斗名") or name)
     stage_names = {
         1: clean_markup(base.get("中文卡面名") or battle_name),
-        2: clean_markup(base.get("中文卡面名2") or base.get("中文卡面名") or battle_name),
+        2: clean_markup(
+            base.get("中文卡面名2") or base.get("中文卡面名") or battle_name
+        ),
         3: clean_markup(base.get("中文卡面名3") or battle_name),
         4: clean_markup(base.get("中文卡面名4") or battle_name),
     }
@@ -181,7 +184,9 @@ def parse_servant(title, text):
         else:
             # 灵衣卡面名可能单独给出（如 C.I.E.L 无眼镜模式 → 中文卡面名6）
             index = re.search(r"\d+", key).group() if re.search(r"\d+", key) else ""
-            extra_name = clean_markup(base.get(f"中文卡面名{index}") or "") or stage_names[1]
+            extra_name = (
+                clean_markup(base.get(f"中文卡面名{index}") or "") or stage_names[1]
+            )
             extras.append((clean_markup(label), extra_name))
 
     stages = [
@@ -386,21 +391,165 @@ def scan_local_templates():
                 files = [p.stem for p in sorted(directory.glob("*.png"))]
                 if files:
                     print(f"  角色池/{directory.name}: {', '.join(files)}")
-    np_dir = TEMPLATE_DIR / "宝具"
-    nps = [p.stem for p in sorted(np_dir.glob("*.png"))] if np_dir.is_dir() else []
-    print(f"  宝具: {', '.join(nps) if nps else '（空）'}")
+
+
+def _stem_remainder(stem, base):
+    # portraitN / portrait_形态名 → N / 形态名；非法前缀返回 None
+    if stem.startswith(base + "_"):
+        remainder = stem[len(base) + 1 :]
+    elif stem.startswith(base) and len(stem) > len(base):
+        remainder = stem[len(base) :]
+    else:
+        return None
+    return remainder or None
+
+
+def run_check():
+    # 体检：档案立绘登记 ↔ 角色池文件 双向对账（引用缺失 / 孤儿截图 / 头像配对）
+    sys.path.insert(0, str(REPO_ROOT / "src"))
+    from auto_chaldea.core.servants import load_servants
+    from auto_chaldea.utils.paths import TEMPLATE_DIR
+
+    db = load_servants(force=True)
+    problems, todos = [], []
+    seen = set()
+    for key in db.registered_keys():
+        servant = db.resolve(key)
+        if servant.name in seen:
+            continue
+        seen.add(servant.name)
+        directory = TEMPLATE_DIR / "角色池" / servant.name
+        disk = (
+            {p.stem for p in directory.glob("*.png")} if directory.is_dir() else set()
+        )
+
+        # 档案 → 文件：登记值映射成 stem，null 按灵基序号自动登记
+        referenced = set()
+        registered = 0
+        for index, form in enumerate(servant.forms, start=1):
+            values = form["立绘"]
+            if values is None:
+                if f"portrait{index}" in disk:
+                    referenced.add(f"portrait{index}")
+                    registered += 1
+                continue
+            registered += 1
+            for value in values:
+                text = str(value).strip()
+                stem = f"portrait{text}" if text.isdigit() else f"portrait_{text}"
+                referenced.add(stem)
+                if stem not in disk:
+                    problems.append(
+                        f"{servant.name} 灵基{index}（{form['名称']}）："
+                        f"立绘 {text!r} → {stem}.png 不存在"
+                    )
+
+        # 宝具卡面按角色归档：角色池/<角色名>/宝具/<宝具名>.png，模板值即文件名
+        np_directory = directory / "宝具"
+        np_disk = (
+            {p.stem for p in np_directory.glob("*.png")}
+            if np_directory.is_dir()
+            else set()
+        )
+        if servant.np_templates is None:
+            if np_disk:
+                problems.append(
+                    f"{servant.name}: 宝具/ 已有卡面但 模板 未登记宝具名"
+                )
+            else:
+                todos.append(f"{servant.name}: 宝具卡面待截图登记（宝具.模板）")
+        else:
+            for template in servant.np_templates:
+                if template not in np_disk:
+                    problems.append(
+                        f"{servant.name}: 宝具模板 {template!r} → "
+                        f"角色池/{servant.name}/宝具/{template}.png 不存在"
+                    )
+            for stem in sorted(np_disk):
+                if stem not in servant.np_templates:
+                    problems.append(
+                        f"{servant.name}: 宝具/{stem}.png 未被 模板 登记"
+                        f"（强化改名请并列列表）"
+                    )
+
+        # 文件 → 档案：未被引用的截图 = 命名或归属有误
+        # （立绘按前缀自动登记，垃圾文件这里兜底暴露；头像没有档案字段，
+        #   由下面的配对检查负责；宝具在 宝具/ 子目录单独对账）
+        for stem in sorted(disk):
+            if stem.startswith("avatar"):
+                continue
+            if stem not in referenced:
+                problems.append(
+                    f"{servant.name}: {stem}.png 未被档案引用（命名或归属有误）"
+                )
+
+        # 头像与立绘按余部（阶段号/形态名）配对；头像可选，缺失只进待补
+        portraits = {
+            rem: stem
+            for rem, stem in (
+                (_stem_remainder(s, "portrait"), s)
+                for s in disk
+                if s.startswith("portrait")
+            )
+            if rem
+        }
+        avatars = {
+            rem: stem
+            for rem, stem in (
+                (_stem_remainder(s, "avatar"), s)
+                for s in disk
+                if s.startswith("avatar")
+            )
+            if rem
+        }
+        for remainder, stem in sorted(portraits.items()):
+            if remainder not in avatars:
+                todos.append(
+                    f"{servant.name}: 待截图（可选）"
+                    + (
+                        f"avatar_{remainder}.png"
+                        if stem.startswith("portrait_")
+                        else f"avatar{remainder}.png"
+                    )
+                )
+        for remainder, stem in sorted(avatars.items()):
+            # 头像与立绘严格一一对应：avatarN ↔ portraitN，avatar_形态名 ↔ portrait_形态名
+            if remainder not in portraits:
+                problems.append(f"{servant.name}: {stem}.png 没有对应的立绘")
+
+        missing = len(servant.forms) - registered
+        if missing:
+            todos.append(
+                f"{servant.name}: 立绘 {registered}/{len(servant.forms)} 已登记"
+            )
+
+    for problem in problems:
+        print(f"  ✗ {problem}")
+    for todo in todos:
+        print(f"  □ {todo}")
+    print()
+    if problems or todos:
+        print(f"检查完成：问题 {len(problems)} 项，待补 {len(todos)} 项")
+    else:
+        print("检查通过 ✓")
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="从 Mooncell 页面生成 data/servants/<职介>/<名称>.yaml 档案骨架"
     )
-    parser.add_argument("page", help="Mooncell 页面名（https://fgo.wiki/w/<页面名>）")
+    parser.add_argument(
+        "page", help="Mooncell 页面名（https://fgo.wiki/w/<页面名>）；check = 模板体检"
+    )
     parser.add_argument(
         "--force", action="store_true", help="已有档案时覆盖重建（丢手工编辑）"
     )
     parser.add_argument("--print", action="store_true", help="只打印骨架，不写文件")
     args = parser.parse_args()
+
+    if args.page == "check":
+        run_check()
+        return
 
     title, text = fetch_wikitext(args.page)
     info = parse_servant(title, text)
@@ -436,6 +585,14 @@ def main():
         print("合并更新完成：手工取值（立绘/技能/宝具）未改动")
     else:
         print("待人工登记：立绘 / 技能图标 / 宝具模板（骨架中均为 null）")
+        print(
+            "立绘约定：截图放 角色池/<名称>/portrait<N>.png（灵衣为 portrait_<形态名>.png，"
+            "头像为 avatar*.png），立绘留 null 即自动登记"
+        )
+        print(
+            "宝具约定：卡面放 角色池/<名称>/宝具/<宝具名>.png，"
+            "档案 宝具.模板 填宝具名"
+        )
     scan_local_templates()
 
     if not args.print:

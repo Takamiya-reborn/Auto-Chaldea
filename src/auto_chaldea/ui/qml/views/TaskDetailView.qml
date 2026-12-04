@@ -59,11 +59,21 @@ Item {
             wrapMode: Text.WordWrap
         }
 
+        OutlinedText {
+            id: troopLabel
+            visible: App.taskTroop !== ""
+            text: App.taskTroop
+            font.pixelSize: Theme.fontPx
+            width: parent.width
+            wrapMode: Text.WordWrap
+        }
+
         StepTable {
             width: parent.width
             height: parent.height - titleLabel.height
                     - (descLabel.visible ? descLabel.height : 0)
-                    - actionBar.height - 3 * 12
+                    - (troopLabel.visible ? troopLabel.height : 0)
+                    - actionBar.height - 4 * 12
         }
 
         // ---- 操作栏：状态（左） + 执行 / 暂停 / 下一步 / 停止（右） ----

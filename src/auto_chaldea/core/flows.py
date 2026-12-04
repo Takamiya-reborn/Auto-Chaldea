@@ -314,13 +314,12 @@ def _battle_steps(battle, troop):
                     ref, position = _split_position_prefix(name)
                     resolved = servants.resolve_np(ref)
                     if resolved is None:
-                        if position is not None:
-                            raise ValueError(
-                                f"np 引用 {name!r}：{ref!r} 不是已登记角色，"
-                                f"N号位 前缀只用于 troop 中的从者"
-                            )
-                        templates.append(f"宝具/{ref}")
-                        continue
+                        # 宝具卡面按角色目录归档，裸宝具名定位不了文件，
+                        # 未登记角色直接报错而不是拼原始模板路径
+                        raise ValueError(
+                            f"np 引用 {name!r}：{ref!r} 不是已登记角色，"
+                            f"请先用 scripts/servant.py 建档案并登记宝具模板"
+                        )
                     templates.extend(resolved)
                     resolved_zone = _np_zone(ref, position, troop, name)
                     if resolved_zone is not None:
@@ -333,11 +332,17 @@ def _battle_steps(battle, troop):
                         zone = resolved_zone
                 # 逐项解析可能重复（角色 + 模板名混写），保序去重
                 templates = list(dict.fromkeys(templates))
+                # 表格直接显示宝具名，维护者一眼看出是哪张宝具；
+                # 多候选（强化改名/多角色）显示成 [名1, 名2] 列表
+                np_names = [part.strip().rsplit("/", 1)[-1] for part in templates]
+                np_label = (
+                    np_names[0]
+                    if len(np_names) == 1
+                    else "[" + ", ".join(np_names) + "]"
+                )
                 np_step = {
                     "template": ",".join(templates),
-                    # 候选再多语义上仍是一次宝具点击：表格固定显示「宝」，
-                    # 不走 _step_label 的逐段翻译（那会把每个候选都译成 宝/宝…）
-                    "_label": "宝",
+                    "_label": np_label,
                     "step_interval": _CARD_STEP_INTERVAL,
                 }
                 if zone is not None:
@@ -445,7 +450,10 @@ def _skill_steps(skill, troop):
     elif skill.get("master") is not None:
         master_number = _master_number(skill)
         step["template"] = _T_MASTER
-        # 御主技能图标固定在右侧：单击打开御主菜单
+        # 御主技能图标固定在右侧：单击打开御主菜单。
+        # 表格只显示「御主技能<N>」一行：菜单点击与坐标点击共用一行，
+        # 后续 Master<N> 步骤以 _merge_prev 并入
+        step["_label"] = f"御主技能{master_number}"
         step.setdefault("region", "右")
     else:
         raise ValueError(
@@ -458,7 +466,7 @@ def _skill_steps(skill, troop):
     if master_number is not None:
         # 技能本体在御主菜单里位置固定：Master<N> 命名坐标点直接点击，
         # 不走模板识别
-        body = {"template": f"Master{master_number}"}
+        body = {"template": f"Master{master_number}", "_merge_prev": True}
         steps.append(body)
 
     target = skill.get("target")
@@ -479,7 +487,8 @@ def _skill_steps(skill, troop):
         # target 子步骤：单击选目标，动画在选完后才开始播，
         # 延后补第二击加速播放（延后双击）。
         # 目标名优先走角色档案解析（角色 → 全部已登记立绘 / 指定形态），
-        # 不是已登记角色时按原始模板路径处理
+        # 不是已登记角色时按原始模板路径处理。
+        # 表格不单独渲染目标行：并入技能行，标签追加 ->目标名
         parts = []
         for name in names:
             templates = servants.resolve_target(name)
@@ -487,9 +496,18 @@ def _skill_steps(skill, troop):
                 parts.append(f"角色池/{name}")
             else:
                 parts.extend(templates)
+        target_label = (
+            f"->{names[0]}" if len(names) == 1 else "->[" + ", ".join(names) + "]"
+        )
+        # 标签挂在合并行的首步上：skill 行是本体，master 行在菜单点击步
+        if "_label" in step:
+            step["_label"] += target_label
+        else:
+            step["_label"] = target_label.lstrip(">")
         target_step = {
             "template": ",".join(parts),
             "double": TARGET_DOUBLE_DELAY,
+            "_merge_prev": True,
         }
         if len(parts) > 1:
             target_step["mode"] = "multi"

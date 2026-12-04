@@ -57,6 +57,7 @@ class AppController(QObject):
     selectedTaskPathChanged = Signal()
     taskTitleChanged = Signal()
     taskDescChanged = Signal()
+    taskTroopChanged = Signal()
     runningChanged = Signal()
     pausedChanged = Signal()
     runningRowChanged = Signal()
@@ -102,6 +103,7 @@ class AppController(QObject):
         self._selected_task_path = ""
         self._task_title = ""
         self._task_desc = ""
+        self._task_troop = ""
 
         self._running = False
         self._paused = False
@@ -175,6 +177,10 @@ class AppController(QObject):
     @Property(str, notify=taskDescChanged)
     def taskDesc(self):
         return self._task_desc
+
+    @Property(str, notify=taskTroopChanged)
+    def taskTroop(self):
+        return self._task_troop
 
     @Property(bool, notify=runningChanged)
     def running(self):
@@ -265,6 +271,7 @@ class AppController(QObject):
             self._step_rows = {}
             self._row_count = 0
             self._selected_task_path = ""
+            self._task_troop = ""
             self.selectedTaskPathChanged.emit()
             self._set_task_selected(False)
             return
@@ -280,6 +287,21 @@ class AppController(QObject):
         # 描述取 prerequisite / description（执行要求）；来源路径不再展示
         prerequisite = task.get("prerequisite") or task.get("description")
         self._task_desc = f"执行要求：{prerequisite}" if prerequisite else ""
+
+        # 队伍按位次顺序渲染（troop 顺序即位次）；flow 展开保留 troop 键，
+        # 手写 nodes 任务可能没有，留空隐藏
+        troop = task.get("troop")
+        if (
+            isinstance(troop, list)
+            and troop
+            and all(isinstance(name, str) and name.strip() for name in troop)
+        ):
+            self._task_troop = "队伍：" + " · ".join(
+                f"{position}号位{name.strip()}"
+                for position, name in enumerate(troop, 1)
+            )
+        else:
+            self._task_troop = ""
 
         self._selected_task_path = str(Path(path))
         self.selectedTaskPathChanged.emit()
@@ -648,6 +670,7 @@ class AppController(QObject):
         self.taskSelectedChanged.emit()
         self.taskTitleChanged.emit()
         self.taskDescChanged.emit()
+        self.taskTroopChanged.emit()
 
 
 __all__ = ["AppController"]
