@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import ".."
 
-// FGO 奶油底步骤表：6 列（#/步骤/匹配序号/区域/模式/结果）
+// FGO 奶油底步骤表：5 列（#/步骤/区域/模式/结果）
 // （widgets/task_table.py 的 QML 版）。
 // 数据模型为单列行模型（QAbstractListModel columnCount=1），整行一个
 // delegate，行内按固定偏移排 6 个文本区；整行琥珀金高亮 / 隔行奶油底
@@ -37,33 +37,18 @@ Item {
 
         // 列布局（对照旧表 ResizeToContents + 第 1 列 Stretch 的量级）
         readonly property int colNum: 36
-        readonly property int colIndex: 84
         readonly property int colRegion: 84
         readonly property int colMode: 64
         readonly property int colResult: 84
         readonly property real rowWidth: tableFrame.width
             - 2 * tableFrame.border.width
         readonly property real colStep: tableFrame.rowWidth
-            - colNum - colIndex - colRegion - colMode - colResult
+            - colNum - colRegion - colMode - colResult
         readonly property int rowPx: 28
 
-        // 底部衔接带跟随的行：视口底缘切到的行（内容不满一屏时越界值钳到
-        // 末行）。ceil - 1 = 与底缘相交的行下标；行数用 count 属性——
-        // rowCount 是方法，绑定里当属性读得到的是函数引用
-        readonly property int bottomRow: Math.min(
-            Math.ceil((table.contentY + table.height) / tableFrame.rowPx) - 1,
-            App.stepModel.count - 1
-        )
-        // 隔行底色（偶/奇行），行 delegate 与底部衔接带共用同一组字面值
+        // 隔行底色（偶/奇行）
         readonly property color rowEven: "#f7f2e4"
         readonly property color rowOdd: "#efe7d2"
-        // 带色延续行色（执行行则延续琥珀金），行色与圆角区不再断层。
-        // 视口底缘超出内容（内容不满一屏，或滚动到底后下方仍有空区）时
-        // 底缘没有可衔接的行，用框底色融入空区，避免冒出孤立的行色条
-        readonly property color capColor: bottomRow < 0 ? Theme.creamTop
-            : table.contentY + table.height > table.contentHeight ? Theme.creamTop
-            : bottomRow === App.stepModel.runningRow ? Theme.attention
-            : bottomRow % 2 === 0 ? tableFrame.rowEven : tableFrame.rowOdd
 
         // 表头：藏青底金字（对照 QSS QHeaderView::section）。
         // 底色单独画：上半 radius 5（= 外框 radius 6 - 1px 边框，与外框
@@ -87,22 +72,22 @@ Item {
 
         // 底部衔接带：行背景是方角，clip 是矩形裁剪，直填到框底会从圆角
         // 处探出去——留出 12px 用「radius 5 + 上半方块」的表头镜像做法
-        // 补进圆角区（半径同表头：外框 radius - 1px 边框，同心），
-        // 颜色跟随 bottomRow，滚动中行色连续无断层
+        // 补进圆角区（半径同表头：外框 radius - 1px 边框，同心）。
+        // 颜色与表头同底色，首尾呼应
         Rectangle {
             x: 1
             y: tableFrame.height - 13
             width: tableFrame.rowWidth
             height: 12
             radius: 5
-            color: tableFrame.capColor
+            color: Theme.overlay
         }
         Rectangle {
             x: 1
             y: tableFrame.height - 13
             width: tableFrame.rowWidth
             height: 6
-            color: tableFrame.capColor
+            color: Theme.overlay
         }
 
         Row {
@@ -151,7 +136,6 @@ Item {
 
             HeaderCell { width: tableFrame.colNum; label: "#" }
             HeaderCell { width: tableFrame.colStep; label: "步骤" }
-            HeaderCell { width: tableFrame.colIndex; label: "匹配序号" }
             HeaderCell { width: tableFrame.colRegion; label: "区域" }
             HeaderCell { width: tableFrame.colMode; label: "模式" }
             HeaderCell { width: tableFrame.colResult; label: "结果"; showRightLine: false }
@@ -185,7 +169,6 @@ Item {
                 required property int row
                 required property int num
                 required property string stepName
-                required property string indexText
                 required property string region
                 required property string mode
                 required property string resultText
@@ -197,7 +180,7 @@ Item {
                     : rowDelegate.row % 2 === 0 ? tableFrame.rowEven
                     : tableFrame.rowOdd
 
-                // 行内 6 个文本区：num / step / index / region / mode / result
+                // 行内 5 个文本区：num / step / region / mode / result
                 component CellText: Text {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
@@ -227,14 +210,6 @@ Item {
                 }
                 CellText {
                     x: tableFrame.colNum + tableFrame.colStep
-                    width: tableFrame.colIndex
-                    horizontalAlignment: Text.AlignHCenter
-                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
-                    font.bold: rowDelegate.running
-                    text: rowDelegate.indexText
-                }
-                CellText {
-                    x: tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex
                     width: tableFrame.colRegion
                     horizontalAlignment: Text.AlignHCenter
                     color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
@@ -242,8 +217,7 @@ Item {
                     text: rowDelegate.region
                 }
                 CellText {
-                    x: tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex
-                        + tableFrame.colRegion
+                    x: tableFrame.colNum + tableFrame.colStep + tableFrame.colRegion
                     width: tableFrame.colMode
                     horizontalAlignment: Text.AlignHCenter
                     color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
@@ -265,9 +239,7 @@ Item {
                 Repeater {
                     model: [tableFrame.colNum,
                             tableFrame.colNum + tableFrame.colStep,
-                            tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex,
-                            tableFrame.colNum + tableFrame.colStep + tableFrame.colIndex
-                                + tableFrame.colRegion,
+                            tableFrame.colNum + tableFrame.colStep + tableFrame.colRegion,
                             tableFrame.rowWidth - tableFrame.colResult]
 
                     Rectangle {

@@ -114,7 +114,8 @@ Item {
                 PillButton {
                     text: "下一步"
                     glyph: Icons.next
-                    enabled: App.running
+                    // 防抖：跳步请求未被执行端消费前禁用，防连点重复推进
+                    enabled: App.running && !App.skipPending
                     onClicked: App.skipStep()
                 }
                 PillButton {

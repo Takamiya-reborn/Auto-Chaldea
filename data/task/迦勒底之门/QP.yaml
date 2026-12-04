@@ -7,14 +7,14 @@ turns:
     skills:
       - skill: 2号位哈贝喵/2
     cards:
-      - np: 哈贝特洛特
+      - np: 2号位哈贝特洛特
       - all
       - all
   2:
     skills:
       - skill: 3号位哈贝喵/2
     cards:
-      - np: 哈贝特洛特
+      - np: 1号位哈贝特洛特
       - all
       - all
   3:

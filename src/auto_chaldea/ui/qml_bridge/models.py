@@ -267,8 +267,8 @@ class TemplateTreeModel(QAbstractItemModel):
         return None
 
 
-# ---- 步骤表：任务详情页的 6 列步骤列表 ----
-# 行数据来自 task_schema.task_step_view（keys: template/index/region/mode），
+# ---- 步骤表：任务详情页的 5 列步骤列表 ----
+# 行数据来自 task_schema.task_step_view（keys: template/region/mode），
 # 结果列与运行高亮由控制器在收到 worker 信号后写入。
 
 
@@ -276,12 +276,11 @@ class StepTableModel(QAbstractListModel):
     _ROLES = {
         _ROLE_BASE + 0: b"num",
         _ROLE_BASE + 1: b"stepName",
-        _ROLE_BASE + 2: b"indexText",
-        _ROLE_BASE + 3: b"region",
-        _ROLE_BASE + 4: b"mode",
-        _ROLE_BASE + 5: b"resultText",
-        _ROLE_BASE + 6: b"resultColor",
-        _ROLE_BASE + 7: b"running",
+        _ROLE_BASE + 2: b"region",
+        _ROLE_BASE + 3: b"mode",
+        _ROLE_BASE + 4: b"resultText",
+        _ROLE_BASE + 5: b"resultColor",
+        _ROLE_BASE + 6: b"running",
     }
 
     def __init__(self, parent=None):
@@ -307,16 +306,14 @@ class StepTableModel(QAbstractListModel):
         if offset == 1:
             return item["stepName"]
         if offset == 2:
-            return item["indexText"]
-        if offset == 3:
             return item["region"]
-        if offset == 4:
+        if offset == 3:
             return item["mode"]
-        if offset == 5:
+        if offset == 4:
             return item["resultText"]
-        if offset == 6:
+        if offset == 5:
             return item["resultColor"]
-        if offset == 7:
+        if offset == 6:
             return item["running"]
         return None
 
@@ -334,7 +331,6 @@ class StepTableModel(QAbstractListModel):
                 {
                     "num": index + 1,
                     "stepName": str(row.get("template", "")),
-                    "indexText": str(row.get("index", 0)),
                     "region": str(region),
                     "mode": str(mode),
                     "resultText": "—",

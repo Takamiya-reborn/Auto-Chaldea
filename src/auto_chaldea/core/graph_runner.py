@@ -100,6 +100,7 @@ def execute_graph(
     click_fn=None,
     store=None,
     progress=None,
+    row_map=None,
 ):
     # 沿任务图行走：每轮访问取一帧截图，按序尝试候选节点，命中即执行其动作
     if not isinstance(task, dict):
@@ -128,6 +129,13 @@ def execute_graph(
         name: resolve_steps(node.get("steps") or [], adb_path=adb_path, device=device)
         for name, node in nodes.items()
         if node.get("steps")
+    }
+
+    # 跳步推进用的渲染行映射：节点 → 其在步骤表中渲染的首行。UI 侧的
+    # node_rows 与运行期图共用同一套节点名（expand_flow 保留节点名）；
+    # 运行期内部节点（如苹果弹窗节点）不在表中，跳步时视为未渲染行
+    row_of = {
+        name: min(rows) for name, rows in (row_map or {}).items() if rows
     }
 
     raw_clicker = click_fn or (
@@ -166,6 +174,7 @@ def execute_graph(
             store=store,
             settled=settled,
             progress=progress,
+            row_of=row_of,
         )
         if outcome is None:
             # 等待超时且无法自救：图失败
@@ -196,6 +205,7 @@ def _visit(
     store=None,
     settled=None,
     progress=None,
+    row_of=None,
 ):
     # 候选中声明了 timeout 的节点构成可选等待期限：超时视为已处理，
     # 取第一个可选节点直接前往其 next
@@ -272,10 +282,10 @@ def _visit(
             print(f"[graph] aborted while waiting for {pending}")
             return None
         if should_skip is not None and should_skip():
-            # 跳过 = 推进图：与超时同路（可选节点优先，否则走自救边）；
-            # 都没有时兜底前往第一个候选的 next——用户跳过只推进，不终止任务
+            # 跳过 = 推进图：按渲染行跳，一跳越过所有渲染在同一表格行的
+            # 节点（如「准备」= 选助战 + 开始任务 两个外壳节点，一跳全过）
             print(f"[graph] skip requested while waiting for {pending}")
-            routed = _route_on_timeout(pending, nodes) or _route_on_skip(pending, nodes)
+            routed = _skip_advance(pending, nodes, row_of)
             if routed is not None:
                 return routed
             print(f"[graph] skip with no route available from {pending}")
@@ -446,6 +456,36 @@ def _route_on_skip(pending, nodes):
             )
             return list(nxt)
     return None
+
+
+# 跳步按渲染行推进：一跳 = 步骤表里的一行。先常规路由推进一次，落点
+# 仍渲染在同一表格行就继续推进（渲染行相同的节点 = 界面上的同一步骤，
+# 如「准备」行的选助战 + 开始任务），直到落入下一行；路由耗尽（无出边）
+# 或成环（回到已见候选集）则停在当前落点。row_of 缺失（无渲染映射）
+# 时退化为单步路由，与旧行为一致
+def _skip_advance(pending, nodes, row_of):
+    start_row = _pending_row(pending, row_of)
+    routed = _route_on_timeout(pending, nodes) or _route_on_skip(pending, nodes)
+    if routed is None:
+        return None
+    if row_of is None or start_row is None:
+        return routed
+    current = routed
+    seen = {tuple(pending), tuple(current)}
+    while _pending_row(current, row_of) == start_row:
+        nxt = _route_on_timeout(current, nodes) or _route_on_skip(current, nodes)
+        if nxt is None or tuple(nxt) in seen:
+            break
+        seen.add(tuple(nxt))
+        current = nxt
+    return current
+
+
+# 候选集渲染到的表格行：取各候选渲染首行的最小值；候选都不在渲染映射
+# 里（运行期内部节点，如苹果弹窗节点）返回 None
+def _pending_row(pending, row_of):
+    rows = [row_of[name] for name in pending if name in row_of]
+    return min(rows) if rows else None
 
 
 # 执行命中节点：前置等待 → 动作（点击/命名点/子步骤）→ 后置等待 → 路由。

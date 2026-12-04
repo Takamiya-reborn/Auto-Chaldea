@@ -21,11 +21,14 @@ class TaskWorker(QThread):
     device_disconnected = Signal()
     finished_run = Signal(bool)  # 参数：任务是否完整跑完（未被停止）
 
-    def __init__(self, task, port=None, store=None, parent=None):
+    def __init__(self, task, port=None, store=None, row_map=None, parent=None):
         super().__init__(parent)
         self._task = task
         self._port = port
         self._store = store
+        # 跳步按渲染行推进的映射：UI 侧 task_step_view 的 node_rows
+        # （节点名 → 表格行列表），透传给 execute_graph
+        self._row_map = row_map
         self._resume_event = threading.Event()
         self._resume_event.set()
         self._stop_requested = threading.Event()
@@ -101,9 +104,11 @@ class TaskWorker(QThread):
             while not self._stop_requested.is_set() and self._store.remaining > 0:
                 # 清掉上一轮可能残留的提前结束原因
                 self._store.set("end_reason", None)
-                # 本轮开始：消耗一次剩余次数，run_started 随之发出
+                # 本轮开始：消耗一次剩余次数，run_started 随之发出。
+                # 轮间残留的跳步请求经 _consume_skip 正常回报消费——
+                # 静默 clear 会让界面的跳步防抖按钮永远等不到复位
                 self._store.decrement("remaining")
-                self._skip_requested.clear()
+                self._consume_skip()
                 self._wait_while_paused()
                 if self._stop_requested.is_set():
                     break
@@ -122,6 +127,7 @@ class TaskWorker(QThread):
                     should_skip=self._consume_skip,
                     store=self._store,
                     progress=progress,
+                    row_map=self._row_map,
                 )
                 end_reason = self._store.get("end_reason")
                 if end_reason:

@@ -119,7 +119,7 @@ def task_step_view(task):
     from auto_chaldea.core.task_executor import expand_named_steps
 
     def anchor(name):
-        return {"template": name, "index": "—", "region": "—", "mode": "—"}
+        return {"template": name, "region": "—", "mode": "—"}
 
     rows = [anchor("准备")]
     spans = {}

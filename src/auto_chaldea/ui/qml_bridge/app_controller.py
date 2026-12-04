@@ -47,6 +47,8 @@ class AppController(QObject):
     runDialogRequested = Signal()
     # 异步连接结果 (ok, message)；QML 侧重置焦点等
     connectFinished = Signal(bool, str)
+    # 跳步请求已发出、尚未被执行端消费：跳步按钮防抖（QML 禁用绑定）
+    skipPendingChanged = Signal()
 
     # ---- 属性变更信号 ----
     devicePortChanged = Signal()
@@ -108,6 +110,8 @@ class AppController(QObject):
         self._running = False
         self._paused = False
         self._running_row = -1
+        # 跳步防抖：点击置位，执行端消费（skip_consumed）后复位
+        self._skip_pending = False
 
         self._status_text = "就绪"
         self._status_color = ""  # hex 字符串，空串 = 不画圆点
@@ -193,6 +197,10 @@ class AppController(QObject):
     @Property(str, notify=pausedChanged)
     def pauseLabel(self):
         return "继续" if self._paused else "暂停"
+
+    @Property(bool, notify=skipPendingChanged)
+    def skipPending(self):
+        return self._skip_pending
 
     @Property(int, notify=runningRowChanged)
     def runningRow(self):
@@ -387,6 +395,12 @@ class AppController(QObject):
             self._paused = False
             self.pausedChanged.emit()
 
+    # 跳步防抖标志复位：消费 / 运行结束 / 设备断开三条路都会走
+    def _set_skip_pending(self, pending):
+        if self._skip_pending != pending:
+            self._skip_pending = pending
+            self.skipPendingChanged.emit()
+
     # 执行按钮：校验后请求弹出次数对话框（QML 弹窗，确认后回调
     # confirmRun）。模态 exec() 语义改为回调流，此处需复验可执行性
     @Slot()
@@ -436,7 +450,11 @@ class AppController(QObject):
         # 记住勾选状态，下次弹窗沿用
         self._store.set("last_use_apples", use_apples)
         self._worker = TaskWorker(
-            self._task, int(port) if port else None, store=self._store, parent=self
+            self._task,
+            int(port) if port else None,
+            store=self._store,
+            row_map=self._step_rows,
+            parent=self,
         )
         self._worker.node_step.connect(self._on_node_step)
         self._worker.skip_consumed.connect(self._on_skip_consumed)
@@ -472,8 +490,12 @@ class AppController(QObject):
 
     @Slot()
     def skipStep(self):
-        if self._worker is None:
+        # 防抖：请求在执行端消费前按钮保持禁用（QML 绑定 skipPending），
+        # 一次点击只推进一次；worker 不在运行时事件永远不会被消费，忽略
+        if self._worker is None or self._skip_pending:
             return
+        self._skip_pending = True
+        self.skipPendingChanged.emit()
         self._worker.skip_step()
         self._set_status("正在跳过当前步骤…", FGO["attention"])
 
@@ -482,9 +504,10 @@ class AppController(QObject):
     def _on_log_message(self, message):
         self._set_status(message, FGO["gold_text"])
 
-    # 跳过请求已被执行端消费（图已推进或子步骤已跳过）：刷新状态栏，
-    # 否则"正在跳过…"会一直停留到下一次状态变化
+    # 跳过请求已被执行端消费（图已推进或子步骤已跳过）：解除按钮防抖，
+    # 刷新状态栏——否则"正在跳过…"会一直停留到下一次状态变化
     def _on_skip_consumed(self):
+        self._set_skip_pending(False)
         self._set_status("运行中", FGO["accent"])
 
     # store 信号：新一轮周回开始——清空上一轮结果，避免旧状态覆盖堆积；
@@ -553,6 +576,7 @@ class AppController(QObject):
             self._worker = None
 
         self._set_running(False)
+        self._set_skip_pending(False)
         self._running_row = -1
         self.runningRowChanged.emit()
         self._step_model.clear_running_row()
@@ -636,6 +660,7 @@ class AppController(QObject):
         self._disconnecting = True
         self._stop_device_monitor()
         self._cancel_running_worker()
+        self._set_skip_pending(False)
         self._device_port = 0
         self.devicePortChanged.emit()
         self._connect_state = "idle"
