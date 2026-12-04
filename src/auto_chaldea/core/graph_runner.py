@@ -177,7 +177,8 @@ def execute_graph(
 
 # 一轮访问：扫描 pending 候选直到命中，执行命中节点的动作并返回其路由。
 # 返回下一候选列表；无法推进时返回 None。声明 stable_seconds 的终点线
-# 锚点不执行动作，持续命中达到该秒数即收束本次图执行（返回 []）
+# 锚点不执行动作，持续命中达到该秒数即收束本次图执行（返回 []）——
+# 无门控节点直接观察，有门控节点仅门控耗尽的命中走观察（门控通过照常点击）
 def _visit(
     pending,
     nodes,
@@ -228,7 +229,16 @@ def _visit(
         )
         if hit is not None:
             anchor_node = nodes[hit[0]]
-            if anchor_node.get("stable_seconds") is not None:
+            # 锚点两种形态：无门控节点（任务完成）声明 stable_seconds 即观察；
+            # 有门控的节点（连续出击）仅在门控耗尽的命中上观察——门控通过时
+            # 照常点击执行
+            has_gate = any(
+                anchor_node.get(field) is not None
+                for field in ("store_gate", "store_cost")
+            )
+            if anchor_node.get("stable_seconds") is not None and (
+                hit[3] or not has_gate
+            ):
                 # 终点线锚点：命中不执行动作、不推进路由，持续命中达到
                 # stable_seconds 才收束本次图执行；观察期恢复短扫描间隔，
                 # 保证"持续"名副其实
@@ -252,6 +262,10 @@ def _visit(
             else:
                 anchor = None
                 break
+        elif anchor is not None:
+            # 画面离开锚点（本轮扫描无命中）即重置计时——
+            # "持续命中"才算数，转场/动画的无命中帧不累计
+            anchor = None
         if attempts == 1:
             print(f"[graph] waiting for one of {pending} …")
         if should_stop is not None and should_stop():
@@ -284,7 +298,7 @@ def _visit(
         sleep_fn(interval)
         interval = min(interval * VISIT_BACKOFF_FACTOR, VISIT_MAX_RETRY_INTERVAL)
 
-    name, matches, exceeded = hit
+    name, matches, exceeded, _gated = hit
     node = nodes[name]
     # store_cost 的消耗推迟到节点动作执行完成之后（见 _run_node 返回后）；
     # 超限命中不执行动作也就不消耗
@@ -334,17 +348,21 @@ def _visit(
     return result
 
 
-# 按序扫描候选：返回 (节点名, 匹配列表, 是否已达 max_times)，无命中返回 None。
-# 共用同一帧截图——这就是图模型"一个节点试多个候选只截一次屏"的收益点
+# 按序扫描候选（共用同一帧截图——这就是图模型"一个节点试多个候选只截
+# 一次屏"的收益点）：返回 (节点名, 匹配列表, 是否已达 max_times,
+# 是否门控耗尽的命中)，无命中返回 None。
 def _scan_candidates(
     pending, nodes, exec_times, adb_path, template_dir, device, screen, store=None
 ):
+    # 返回 (节点名, 匹配列表, 是否已达 max_times, 是否门控耗尽的命中)；
+    # 无命中返回 None。门控耗尽的命中仅在节点声明 stable_seconds 时返回
+    # （按终点线锚点观察收束，见 _visit），否则视为不存在
     for name in pending:
         node = nodes[name]
         template_path = node.get("template")
         if not template_path:
             # 无条件节点（已校验只能处于末位）：直接命中
-            return name, None, False
+            return name, None, False, False
 
         matches = find_all_matches(
             template_path,
@@ -369,19 +387,23 @@ def _scan_candidates(
                     f"[graph] node {name!r} reached max_times={max_times}, "
                     f"routing to exceeded_next {node['exceeded_next']}"
                 )
-                return name, matches, True
+                return name, matches, True, False
             continue
 
         # store_gate / store_cost：状态仓键值 < 1（次数耗尽）或无状态仓时
-        # 视为不存在，同帧继续扫描后续候选，路由不受阻。两者区别只在命中
-        # 后：store_cost 递减该键（可消耗的次数），store_gate 不动（布尔
-        # 开关，整个会话恒定，如苹果策略）
+        # 不再执行点击。声明了 stable_seconds 的节点例外：耗尽的命中按
+        # 终点线锚点返回（如 连续出击 屏在次数用完后 = 奖励点完的自然终点，
+        # 不点即可收束）；否则同帧继续扫描后续候选，路由不受阻。
+        # 两者区别只在命中后：store_cost 递减该键（可消耗的次数），
+        # store_gate 不动（布尔开关，整个会话恒定，如苹果策略）
         for field in ("store_gate", "store_cost"):
             gate = node.get(field)
             if gate is not None and (store is None or _store_value(store, gate) < 1):
+                if node.get("stable_seconds") is not None:
+                    return name, matches, False, True
                 break
         else:
-            return name, matches, False
+            return name, matches, False, False
         continue
     return None
 
