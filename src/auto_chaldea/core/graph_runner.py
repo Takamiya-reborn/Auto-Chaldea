@@ -26,7 +26,8 @@ VISIT_MAX_RETRY_INTERVAL = 3.0
 VISIT_BACKOFF_FACTOR = 2.0
 
 # store_end 宽限期：等待无命中持续超过该秒数才视为"结算画面已点完、
-# 画面回到了无候选的界面"，避免结算画面切换的瞬间误判收尾
+# 画面回到了无候选的界面"，避免结算画面切换的瞬间误判收尾。仅作手写图
+# 的兜底收束；内置周回的收束走 stable_seconds 终点线锚点（正向证据）
 STORE_END_GRACE = 2.0
 
 
@@ -175,7 +176,8 @@ def execute_graph(
 
 
 # 一轮访问：扫描 pending 候选直到命中，执行命中节点的动作并返回其路由。
-# 返回下一候选列表；无法推进时返回 None
+# 返回下一候选列表；无法推进时返回 None。声明 stable_seconds 的终点线
+# 锚点不执行动作，持续命中达到该秒数即收束本次图执行（返回 []）
 def _visit(
     pending,
     nodes,
@@ -206,6 +208,9 @@ def _visit(
     interval = VISIT_RETRY_INTERVAL
     attempts = 0
     wait_started = time.monotonic()
+    # 终点线锚点观察中：(节点名, 首次命中时刻)。画面离开锚点（其他节点
+    # 命中或无命中）即重置——"持续命中"才算数，防转场动画单帧闪现
+    anchor = None
     while True:
         attempts += 1
         # 每轮扫描用新帧：等待期间画面可能因动画/转场变化
@@ -222,7 +227,31 @@ def _visit(
             store=store,
         )
         if hit is not None:
-            break
+            anchor_node = nodes[hit[0]]
+            if anchor_node.get("stable_seconds") is not None:
+                # 终点线锚点：命中不执行动作、不推进路由，持续命中达到
+                # stable_seconds 才收束本次图执行；观察期恢复短扫描间隔，
+                # 保证"持续"名副其实
+                anchor_name = hit[0]
+                now = time.monotonic()
+                if anchor is None or anchor[0] != anchor_name:
+                    anchor = (anchor_name, now)
+                    interval = VISIT_RETRY_INTERVAL
+                    print(
+                        f"[graph] anchor {anchor_name!r} first seen, requiring "
+                        f"{anchor_node['stable_seconds']}s stability …"
+                    )
+                elif now - anchor[1] >= float(anchor_node["stable_seconds"]):
+                    print(
+                        f"[graph] anchor {anchor_name!r} stable for "
+                        f"{anchor_node['stable_seconds']}s, graph pass complete"
+                    )
+                    return []
+                hit = None  # 锚点命中不进入动作执行分支，继续观察
+                interval = VISIT_RETRY_INTERVAL  # 观察期保持密集扫描
+            else:
+                anchor = None
+                break
         if attempts == 1:
             print(f"[graph] waiting for one of {pending} …")
         if should_stop is not None and should_stop():
@@ -297,6 +326,11 @@ def _visit(
     if cost is not None and store is not None:
         left = store.decrement(cost, 1)
         print(f"[graph] node {name!r} consumed store {cost!r}, remaining={left}")
+    # reset_exec：命中执行后清零指定节点的执行计数——exec_times 是 pass 级、
+    # 跨连续出击多轮累计，轮次边界（连续出击开下一轮）重置轮内限次节点
+    for reset in node.get("reset_exec") or []:
+        exec_times.pop(reset, None)
+        print(f"[graph] node {name!r} reset exec count of {reset!r}")
     return result
 
 
