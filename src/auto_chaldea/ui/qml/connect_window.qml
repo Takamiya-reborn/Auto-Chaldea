@@ -2,11 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import "components"
 
-// 启动时的设备连接窗口：独立顶层窗口（旧版 QDialog 流程——先连接、
-// 连接成功才进主界面）。adb 连接异步执行（App.tryConnect →
-// ConnectWorker），不再阻塞 GUI 线程。
-// 本文件作为根 Window 由 Python 侧先于 main.qml 加载；连接成功后
-// 隐藏（绑定翻转），设备断开时重新显示。用户点标题栏关闭 = 退出
+// 启动时的设备连接窗口，由 Python 侧先于 main.qml 加载；
+// 连接成功后隐藏，设备断开时重新显示
 Window {
     id: connectWindow
 
@@ -30,7 +27,7 @@ Window {
     // 点标题栏关闭 = 退出程序（对照旧版 reject）
     onClosing: Qt.quit()
 
-    // 窗口每次弹出（含断开重连）都扫一遍模拟器（首扫；后续靠刷新按钮）
+    // 每次弹出都扫一遍模拟器，后续靠刷新按钮
     onVisibleChanged: if (visible) App.refreshDevices()
 
     function tryConnect() {
@@ -76,10 +73,7 @@ Window {
             font.pixelSize: Theme.headerPx
         }
 
-        // 设备选择（Aya 同款）：下拉候选 = 扫描到的模拟器，显示型号名。
-        // 不可编辑、不自动重扫（避免每次展开都闪检测提示），后启动的
-        // 模拟器点旁边刷新按钮重扫。与下方按钮行同规格：高 46、
-        // 视觉区四周内缩 6 的胶囊底、间距统一 14
+        // 设备下拉（候选 = 扫描到的模拟器），旁边刷新按钮重扫
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width
@@ -106,7 +100,7 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                 }
 
-                // 白金胶囊（PillButton 同款）：白玉渐变 + 金边 + 悬停态
+                // 白金胶囊，与 PillButton 同款
                 background: Rectangle {
                     anchors.fill: parent
                     anchors.margins: 6
@@ -135,8 +129,7 @@ Window {
 
                 indicator: Text {
                     anchors.right: parent.right
-                    // 背景胶囊四周内缩 6,再留呼吸空间
-                    anchors.rightMargin: 16
+                    anchors.rightMargin: 16  // 避开胶囊圆角
                     anchors.verticalCenter: parent.verticalCenter
                     text: "▾"
                     font.pixelSize: 14
@@ -149,9 +142,8 @@ Window {
                         ? Qt.ArrowCursor : Qt.PointingHandCursor
                 }
 
-                // index 必须显式 required：本文件开了 ComponentBehavior
-                // Bound，delegate 里未限定的 index 访问会在 delegate 创建
-                // 时报错——表现为弹层一个条目都渲染不出来（空列表）
+                // ComponentBehavior Bound 下 index 必须显式 required，
+                // 否则弹层一个条目都渲染不出来
                 delegate: ItemDelegate {
                     id: portItem
 
@@ -179,8 +171,7 @@ Window {
                     highlighted: portBox.highlightedIndex === portItem.index
                 }
 
-                // 弹层用显式 ListView（官方定制模式）：delegateModel 保证
-                // delegate 正常实例化，contentHeight 撑起弹层高度
+                // 弹层用显式 ListView（官方定制模式）
                 popup: Popup {
                     y: portBox.height + 2
                     width: portBox.width
@@ -204,8 +195,7 @@ Window {
                 }
             }
 
-            // 手动刷新：重扫模拟器列表（不自动重扫，避免展开下拉闪提示）。
-            // 图标款 PillButton，与下方按钮同一胶囊规格
+            // 手动刷新按钮，与下方按钮同规格
             PillButton {
                 glyph: Icons.refresh
                 glyphPixelSize: 14
@@ -271,8 +261,7 @@ Window {
         target: App
 
         function onConnectFinished(ok, message) {
-            // 显隐由 visible 绑定（connectState 翻转）驱动，这里不能手写
-            // visible，否则绑定被破坏、断开后窗口不会再弹出
+            // 显隐由 visible 绑定驱动，这里不能手写 visible
             connectWindow.errorMessage = ""
             if (!ok) {
                 portBox.forceActiveFocus()

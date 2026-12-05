@@ -1,12 +1,6 @@
 pragma Singleton
 
-// FontAwesome6 Solid 字形单例：码点来自 qtawesome 分发字体
-// （fontawesome6-solid-webfont-6.7.2 的 charmap，已逐一核对）。
-// QML 中直接用 Text 渲染，hover / 选中变色只是普通属性绑定。
-//
-// 字体文件由 Python 侧用 QFontDatabase 注册（qml_bridge/__init__.py），
-// family 名为该字体注册后的真实名称；这里不引用上下文属性——
-// qmldir 单例对 rootContext 属性的可见性不可靠。
+// FA6 Solid 字形单例；字体由 Python 侧注册（见 qml_bridge/__init__.py）
 import QtQuick
 
 QtObject {

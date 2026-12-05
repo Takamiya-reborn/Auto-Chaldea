@@ -16,32 +16,19 @@ _T_CONTINUOUS = "基本/连续出击"
 _T_SILVER_APPLE = "基本/银苹果"
 _T_GOLD_APPLE = "基本/金苹果"
 _T_CONFIRM = "基本/决定"
-# 苹果点击节点的最大平均色差（BGR 逐像素，0-255）：苹果用完后图标灰化，
-# 结构与可用时一致，而模板相关系数归一化了亮度对比度，灰化后照样 0.99+，
-# threshold 分不开；HSV 饱和度又只对"去饱和"型灰化有效（纯压暗的灰化
-# 饱和度近似不变）。改用匹配区域与模板的逐像素色差：可用态与模板出自
-# 同一渲染管线，色差接近 0；灰化显著拉大色差。实机首次运行看
-# [recognizer] keep/drop 日志里的实测 color_diff：若可用苹果被误过滤
-# （keep 里的色差偏高）或灰化苹果漏过滤（drop 前的点击显示色差偏低），
-# 微调这两个值
+# 苹果点击节点的最大平均色差：模板匹配分不开灰化图标（相关系数归一化了
+# 亮度对比度），改用逐像素色差；实测值偏了看 [recognizer] 日志微调
 _SILVER_APPLE_MAX_COLOR_DIFF = 15.0
 _GOLD_APPLE_MAX_COLOR_DIFF = 15.0
-# 选卡槽位间的点击间隔（秒）：选中动画较短，压到 0.3 加快选卡节奏
-_CARD_STEP_INTERVAL = 0.3
-
-# 选目标条目补第二击加速动画的延迟（秒）：第一击选中目标、动画开始后，
-# 第二击落在动画播放中加速播放（内部延后双击，无需手写 Center 点击）
-TARGET_DOUBLE_DELAY = 0.5
+_CARD_STEP_INTERVAL = 0.3  # 选卡槽位间的点击间隔，选中动画短可压快
+TARGET_DOUBLE_DELAY = 0.5  # 第二击延迟：落在选卡动画里加速播放
 
 
 # 内置 flow → 构建函数；type: flow 时取用，返回 {"entry": [...], "nodes": {...}}
 _FLOWS = {}
 
 
-# 展开 flow 任务为图任务：type 为 'flow' 时用内置图模板构建节点图；
-# type 为 'nodes' 或缺省时原样返回（手写 nodes 的逃生门）。
-# 展开结果去掉 type 键保证幂等：任务在 loader 处展开一次，下游（UI、
-# execute_graph）重复进入展开只是无害的空操作
+# 展开 flow 任务为图任务；展开结果去掉 type 键保证幂等
 def expand_flow(task):
     if not isinstance(task, dict) or not task.get("type"):
         return task
@@ -77,21 +64,11 @@ def _build_standard_farm(task):
         raise ValueError(
             f"'turns' keys must be consecutive turns starting at 1: {turns}"
         )
-    # troop：三个位次的从者名（名字或昵称），决定技能栏分区。技能池图标
-    # 全队通用，skill 条目必须按位次分区，否则共享图标会跨从者误命中
+    # troop 决定技能栏分区，否则共享技能图标会跨从者误命中
     troop = servants.resolve_troop(task.get("troop"))
 
-    # 连刷次数由 UI 的执行次数输入驱动，存于共享状态仓（remaining = 尚未
-    # 开始的轮数）。一次循环的边界：起始 = 选助战命中；结束 = 命中连续出击
-    # （store_cost 消耗一次并回到选助战开启下一轮）或结算画面点完后命中
-    # 「任务完成」（回到自由关卡地图）/「任务完成选关」（主线/幕间回到
-    # 任务列表画面）终点线，结束本次图执行。worker 侧 while remaining > 0
-    # 决定是否继续下一轮，因此一轮图执行可覆盖多轮周回。
-    # 苹果策略同样由状态仓驱动，是会话级开关（store_gate 纯门控，命中不
-    # 消耗）：use_apples=1 时苹果点击节点生效（体力不足弹窗点苹果 + 决定
-    # 补体力继续），同一会话内每次弹窗都能命中；no_apples=1（不允许用苹果）
-    # 时只识别弹窗即经 end_reason 正常收束，worker 回退本次消耗的轮数并
-    # 上报实际完成轮数。两个键由 UI 在开始执行时写入，互斥
+    # 连刷次数与苹果策略都由共享状态仓驱动，UI 开始执行时写入：
+    # remaining = 尚未开始的轮数；use_apples / no_apples 互斥的会话级开关
     nodes = {
         "选助战": {
             "template": "助战池/选助战",
@@ -108,9 +85,8 @@ def _build_standard_farm(task):
             "_phase": "准备",
         },
     }
-    # 换人状态：御主技能3 + avatar 两名（先换下、后换入）推断换入从者
-    # 占用的前排槽位，跨回合持续（换上后一直前排）。裸引用后备从者时
-    # 自动使用换入槽位分区，无需手写 N号位 前缀
+    # swaps：换人/离场推断的换入槽位（归一化名 → 槽位），跨回合持续；
+    # 声明之后的裸引用自动用换入槽位分区，无需手写 N号位 前缀
     swaps = {}
     for position, turn in enumerate(turns):
         battle = _battle_node(position + 1)
@@ -127,22 +103,13 @@ def _build_standard_farm(task):
         }
     nodes.update(
         {
-            # 结算链 = 点屏 ⇄ 下一步 双节点互相/自环循环（下一步界面可能
-            # 连续出现多个，如活动点数报酬），链尾不放选助战——它不会出现
-            # 在结算画面里，只作为下一循环的入口由连续出击或 worker 路由。
-            # 收束走正向终点线：连续出击（仍有剩余轮数）、任务完成（回到
-            # 自由关卡地图，开始任务按钮重新出现）或任务完成选关（主线/
-            # 幕间打完回到任务列表画面，左上角出现关闭按钮）= 全部轮次
-            # 打完。不再用"无候选命中的静默宽限期"猜收尾——终点线不出现
-            # 就一直等，绊抽奖动画再慢也不会让图提前收束（挂死风险由任务
-            # 级超时兜底，尚未实现）
+            # 结算链 = 点屏 ⇄ 下一步 循环，链尾不放选助战（它不出现在结算
+            # 画面）；收束走正向终点线：连续出击 / 任务完成 / 任务完成选关，
+            # 终点线不出现就一直等，不用静默宽限期猜收尾
             "结算点屏": {
                 "template": _T_TOUCH,
                 "region": "下",
-                # 盲点推进限次（MaaFgo max_hit 150 同款纪律）：exec_times 是
-                # pass 级、跨连续出击多轮累计，轮次边界由连续出击的
-                # reset_exec 重置；单轮内超限说明画面失控，停止盲点改等
-                # 下一步/连续出击/终点线（响亮失败靠任务级超时兜底）
+                # 盲点限次：跨轮累计，轮次边界由连续出击的 reset_exec 重置
                 "max_times": 50,
                 "next": [
                     "任务完成",
@@ -166,25 +133,16 @@ def _build_standard_farm(task):
                 ],
                 "_phase": "收尾",
             },
-            # 连续出击：始终留在终点线候选集里判断，剩余轮数决定点还是不点。
-            # 还有剩余（remaining ≥ 1）→ 点击 = 开启下一循环，随后尝试匹配
-            # 选助战开始新一轮；次数耗尽（remaining = 0）→ 不点，按终点线
-            # 锚点观察（这一屏本身 = 奖励全部点完的正向证据），持续命中
-            # stable_seconds 即收束本次图执行。点击后游戏判断体力：够 →
-            # 直接进选助战；不够 → 弹出苹果选择窗，由苹果节点接管
+            # 连续出击：剩余轮数决定点还是不点；体力不足时由苹果节点接管
             "连续出击": {
                 "template": _T_CONTINUOUS,
                 "store_cost": "remaining",
                 "stable_seconds": 3,
-                # 轮次边界：点击 = 开启下一轮，重置轮内限次节点的执行计数
-                "reset_exec": ["结算点屏"],
+                "reset_exec": ["结算点屏"],  # 轮次边界重置轮内限次
                 "next": ["选助战", *_apple_nodes()],
                 "_phase": "收尾",
             },
-            # 任务完成（终点线锚点）：最后一轮结算点完后回到任务选择画面，
-            # 开始任务按钮重新出现 = 全部轮次收束。只识别不点击，持续命中
-            # stable_seconds 秒才收束（防转场动画单帧闪现，MaaFgo 同款防
-            # 抖）；观察期间画面离开锚点即重置计时
+            # 任务完成（终点线锚点）：自由关卡回地图 = 全部轮次收束
             "任务完成": {
                 "template": "基本/开始任务",
                 "region": "右下",
@@ -193,10 +151,8 @@ def _build_standard_farm(task):
                 "next": [],
                 "_phase": "收尾",
             },
-            # 任务完成选关（终点线锚点）：主线/幕间等剧情关卡打完不回自由
-            # 关卡地图，而是回到任务列表画面（左上角关闭按钮）——自由关卡
-            # 的「任务完成」锚点（开始任务按钮）在这类画面不出现，缺了它
-            # 图会一直等下去。与任务完成同款防抖纪律，只识别不点击
+            # 任务完成选关（终点线锚点）：主线/幕间打完回任务列表画面
+            # （左上角关闭按钮）
             "任务完成选关": {
                 "template": "基本/关闭",
                 "region": "左上",
@@ -211,20 +167,13 @@ def _build_standard_farm(task):
     return {"entry": ["选助战"], "nodes": nodes}
 
 
-# 苹果相关节点的候选列表：银苹果在金苹果之前 = 优先银色；苹果耗尽排在
-# 银/金之后兜底，只有两个点击节点都没命中（苹果全部灰化用完）才轮到它
+# 银苹果在金苹果之前 = 优先银色；苹果耗尽兜底
 def _apple_nodes():
     return ["银苹果", "金苹果", "苹果耗尽", "体力不足银", "体力不足金"]
 
 
-# 苹果节点定义：允许苹果（use_apples）→ 识别到弹窗点苹果（节点 action
-# 默认点击）后子步骤点决定补体力，回选助战继续本轮，max_color_diff 过滤
-# 掉灰化的已用完苹果（相关系数分不开，靠逐像素色差）；银/金都灰化时苹果
-# 耗尽节点兜底收束（它不做色差过滤——灰化的银苹果照样命中，能到这一步
-# 说明前面的点击节点都没命中）；不允许（no_apples）→ 只识别弹窗不点击，
-# 经 end_reason 正常收束本次图执行。store_gate 是会话级纯开关（命中不
-# 消耗）：同一会话内每次体力不足弹窗都能再次命中，不会像消耗键那样用
-# 一次就失效
+# use_apples：点苹果补体力继续本轮（max_color_diff 过滤灰化苹果）；
+# no_apples：只识别弹窗不点击，经 end_reason 正常收束
 def _apple_node_map():
     confirm_steps = [{"template": _T_CONFIRM}]
     return {
@@ -272,17 +221,12 @@ def _battle_node(position):
     return f"战斗{position}"
 
 
-# 全角逗号与半角逗号一致视为分隔符（中文输入习惯）：np: [A，B] 会被 YAML
-# 解析成含一个字符串的列表（全角逗号不是 YAML 分隔符），这里再拆开成
-# 多个候选名，避免拼出带全角逗号的垃圾模板名
+# 全角/半角逗号都视为分隔符（全角逗号不是 YAML 分隔符，需再拆）
 def _split_names(value):
     return [part.strip() for part in re.split(r"[,，]", str(value)) if part.strip()]
 
 
-# 回合脚本条目 → 节点子步骤列表（复用 task_executor 的步骤语法）。
-# troop：归一化名/昵称 → 位次列表，skill 条目按位次生成技能栏分区。
-# swaps：换人状态（换入从者 → 换入槽位），由御主技能3换人声明与 dead 离场
-# 声明推断、跨回合共享
+# 回合脚本条目 → 节点子步骤列表（复用 task_executor 的步骤语法）
 def _battle_steps(battle, troop, swaps=None):
     if not isinstance(battle, dict):
         raise ValueError(f"Battle entry must be a mapping, got {battle!r}")
@@ -319,19 +263,12 @@ def _battle_steps(battle, troop, swaps=None):
             attack_step["region"] = battle["attack_region"]
         steps.append(attack_step)
 
-        # cards = 选卡槽位序列，每个槽位一次识别点击：
-        #   字符串 → 单一目标；数组 → 目标范围（multi 取最靠前的一个命中）；
-        #   {np: 名} → 宝具。已选中的卡会出现选中标记，置信度下降不再命中，
-        #   因此相邻槽位的候选范围可以安全重叠。槽位间隔压到 0.3 秒
-        #   （默认 1.0）；攻击按钮不在此列，点击后保留完整间隔等发牌动画
+        # cards = 选卡槽位序列：字符串单目标 / 数组候选范围 / {np: 名} 宝具；
+        # 相邻槽位候选范围可安全重叠（已选中的卡不再命中）
         for entry in cards:
             if isinstance(entry, dict) and entry.get("np"):
-                # 宝具：np 值为字符串或列表（候选范围，任一命中）。各项优先按
-                # 角色引用走档案（宝具模板列表，强化改名并列任一命中），不是
-                # 已登记角色时按原始模板名处理；宝具点击后紧接选卡，无需中央点击。
-                # 名字可带 N号位 前缀指定副本：宝具卡槽按从者位次固定，识别
-                # 区域自动限定为该位次的宝具卡槽分区（同名多副本宝具卡面相同，
-                # 模板区分不了位次，靠分区区分）
+                # 宝具：候选名走角色档案解析；名字可带 N号位 前缀限定
+                # 宝具卡槽分区（同名多副本宝具卡面相同，靠分区区分）
                 refs = entry["np"]
                 if isinstance(refs, str):
                     refs = [refs]
@@ -350,8 +287,7 @@ def _battle_steps(battle, troop, swaps=None):
                     ref, position = _split_position_prefix(name)
                     resolved = servants.resolve_np(ref)
                     if resolved is None:
-                        # 宝具卡面按角色目录归档，裸宝具名定位不了文件，
-                        # 未登记角色直接报错而不是拼原始模板路径
+                        # 裸宝具名定位不了文件，未登记角色直接报错
                         raise ValueError(
                             f"np 引用 {name!r}：{ref!r} 不是已登记角色，"
                             f"请先用 scripts/servant.py 建档案并登记宝具模板"
@@ -423,15 +359,9 @@ def _battle_steps(battle, troop, swaps=None):
     return steps
 
 
-# 技能条目 → 子步骤列表：本体点击 + 可选 target / avatar 子步骤（选目标 + 延后双击）。
-# 技能条目只支持 skill / master / const；target / avatar 不是独立条目，
-# 而是挂在条目上的子步骤字段（target 匹配立绘，avatar 匹配头像，二选一）。
-# 动画加速内化为双击 / 延后双击，不再生成显式的 Center 点击步骤。
-# troop：归一化名/昵称 → 位次列表。skill 条目的识别区域自动限定为该从者
-# 位次的技能栏分区（技能池图标全队通用，不分区会跨从者误命中）；
-# 同名多副本（自出 + 助战）用 "N号位名字/技能号" 前缀消歧。
-# swaps：御主技能3换人（_infer_swap）/ dead 离场声明（_infer_dead）推断的
-# 换入槽位，跨回合共享
+# 技能条目 → 子步骤列表：本体点击 + 可选 target / avatar 子步骤。
+# 条目只支持 skill / master / const；识别区域按 troop 位次自动限定，
+# 同名多副本用 "N号位名字/技能号" 前缀消歧；动画加速内化为双击/延后双击
 def _skill_steps(skill, troop, swaps=None):
     if not isinstance(skill, dict):
         raise ValueError(f"Skill entry must be a mapping, got {skill!r}")
@@ -440,8 +370,7 @@ def _skill_steps(skill, troop, swaps=None):
             f"'center' field is removed; animation acceleration is applied "
             f"automatically (double / delayed double): {skill!r}"
         )
-    # 位次分区替代手写定位：index 随匹配数漂移（灰色图标、其他从者的同款
-    # 图标都会改变匹配列表），手填 region 坐标易错且每个任务重复
+    # 位次分区替代手写定位：index 随匹配数漂移，手填坐标易错
     for field in ("index", "region"):
         if skill.get(field) is not None:
             raise ValueError(
@@ -449,14 +378,12 @@ def _skill_steps(skill, troop, swaps=None):
                 f"技能栏分区；同名多副本用 N号位 前缀消歧（如 1号位所长/2）: {skill!r}"
             )
 
-    # dead：离场声明条目——击坠 / 献祭 / 即死技巧等"前排离场、后备顶上"
-    # 的机制统一声明（不点击、不生成子步骤，只更新换人状态），见 _declare_dead
+    # dead：离场声明条目，不点击只更新换人状态，见 _declare_dead
     if skill.get("dead") is not None:
         _declare_dead(skill, troop, swaps if swaps is not None else {})
         return []
 
-    # const：常量基础步骤——无识别的固定点击（命名坐标点等），原样透传，
-    # 不参与动画加速分派
+    # const：无识别的固定点击，原样透传
     if skill.get("const") is not None:
         value = skill["const"]
         if not isinstance(value, str) or not value.strip():
@@ -478,12 +405,10 @@ def _skill_steps(skill, troop, swaps=None):
             f"(character records live in data/servants/): {skill!r}"
         )
     if skill.get("skill") is not None:
-        # 角色引用 → 技能池模板（角色档案解析，见 servants）；多图标变体并列
-        # 时任一命中，与 target 列表语义一致。名字可带 N号位 前缀指定副本
+        # 角色引用 → 技能池模板，多图标变体并列任一命中；名字可带 N号位 前缀
         ref, position = _split_position_prefix(str(skill["skill"]))
         resolved = servants.resolve_skill(ref)
-        # 后备从者在换人声明（御主技能3）之后裸引用即用换入槽位分区；
-        # 无声明时才需要换入槽位前缀（如 3号位姑姑）
+        # 换人声明之后的裸引用自动用换入槽位分区
         zone = _troop_zone(
             resolved["servant"],
             position,
@@ -504,9 +429,7 @@ def _skill_steps(skill, troop, swaps=None):
     elif skill.get("master") is not None:
         master_number = _master_number(skill)
         step["template"] = _T_MASTER
-        # 御主技能图标固定在右侧：单击打开御主菜单。
-        # 表格只显示「御主技能<N>」一行：菜单点击与坐标点击共用一行，
-        # 后续 Master<N> 步骤以 _merge_prev 并入
+        # 菜单点击与 Master<N> 坐标点击共用表格一行（_merge_prev 并入）
         step["_label"] = f"御主技能{master_number}"
         step.setdefault("region", "右")
     else:
@@ -518,8 +441,7 @@ def _skill_steps(skill, troop, swaps=None):
     steps = [step]
     body = step
     if master_number is not None:
-        # 技能本体在御主菜单里位置固定：Master<N> 命名坐标点直接点击，
-        # 不走模板识别
+        # 技能本体在御主菜单里位置固定，命名坐标点直接点击
         body = {"template": f"Master{master_number}", "_merge_prev": True}
         steps.append(body)
 
@@ -530,17 +452,12 @@ def _skill_steps(skill, troop, swaps=None):
             f"Skill entry 'target' and 'avatar' are mutually exclusive "
             f"(target matches portraits, avatar matches icons): {skill!r}"
         )
-    # target 扫角色池全部立绘，avatar 扫全部头像（avatar*.png，与立绘按余部
-    # 一一配对），用于目标画面只出现头像图标、立绘匹配不到的场景。
-    # 名字可带 N号位 前缀：同名多副本（自出 + 助战）的立绘/头像相同，
-    # 按位次限定菜单槽位分区消歧（立绘 3 槽位、头像 6 槽位）
+    # target 扫立绘、avatar 扫头像；名字可带 N号位 前缀消歧
+    # （同名多副本立绘/头像相同，靠分区区分）
     field, value = ("target", target) if target else ("avatar", avatar)
     if value:
-        # 支持单个名字或名字列表。列表语义按字段分派：
-        #   target 列表 = multi 任一命中（一个选目标步骤，取屏幕最靠前的
-        #     一个命中，可兼容不同灵基立绘）——立绘选目标只点一次；
-        #   avatar 列表 = 顺序点击（换人是两步：先选换下的从者、再选换入的
-        #     从者），每个名字一个子步骤按序执行，号位前缀按名字各自生效
+        # target 列表 = 任一命中只点一次；avatar 列表 = 顺序点击
+        # （换人先换下、再换入）
         if isinstance(value, str):
             names = [value.strip()]
         elif isinstance(value, list):
@@ -552,10 +469,7 @@ def _skill_steps(skill, troop, swaps=None):
                 f"Skill entry '{field}' must be a non-empty name or a list "
                 f"of names: {skill!r}"
             )
-        # 目标名优先走角色档案解析（角色 → 角色池目录全部立绘/头像），
-        # 不是已登记角色时按原始模板路径处理。
-        # 表格不单独渲染目标行：并入技能行，标签追加 ->目标名
-        # （avatar 带头像: 前缀，与 target 行区分）
+        # 目标名优先走角色档案解析；标签并入技能行不单独渲染
         sequential = field == "avatar" and len(names) > 1
         resolver = (
             servants.resolve_target if field == "target" else servants.resolve_avatar
@@ -587,7 +501,6 @@ def _skill_steps(skill, troop, swaps=None):
                         swaps=swaps,
                     )
                     # 顺序点击各步各自分区；单一步骤时多个前缀必须一致
-                    # （一个选目标步骤只能限定一个菜单槽位分区）
                     if not sequential:
                         if zone is not None and entry_zone != zone:
                             raise ValueError(
@@ -604,9 +517,7 @@ def _skill_steps(skill, troop, swaps=None):
                     "position": position,
                 }
             )
-        # 御主技能3 + 两名头像 = 换人声明：先选换下的从者、再选换入的从者。
-        # 据此推断换入从者占用的前排槽位并记入 swaps，之后的 skill / np
-        # 裸引用自动使用换入槽位分区，无需手写 N号位 前缀
+        # 御主技能3 + 两名头像 = 换人声明，推断换入槽位记入 swaps
         if swaps is not None and master_number == 3 and len(entries) == 2:
             _infer_swap(entries, troop, swaps)
         prefix = "" if field == "target" else "头像:"
@@ -643,9 +554,7 @@ def _skill_steps(skill, troop, swaps=None):
                 avatar_step["region"] = f"{entry['zone']}号头像"
             steps.append(avatar_step)
             if master_number == 3 and len(entries) == 2:
-                # 御主技能3换人：选完两人后须点「进行更替」按钮才执行换人；
-                # 末步不双击（此时画面静止等待确认），延后双击挂在确认步上
-                # ——点击后动画开始，第二击加速播放
+                # 换人选完须点「进行更替」确认；延后双击挂在确认步上
                 steps.append(
                     {
                         "template": "基本/进行更替",
@@ -664,21 +573,18 @@ def _skill_steps(skill, troop, swaps=None):
             target_step["mode"] = "multi"
             target_step["count"] = 1
         if zone is not None:
-            # N号位 前缀：识别区域限定为该位次的菜单槽位分区（立绘 1-3 号目标 /
-            # 头像 1-6 号头像，区域别名见 task_schema，yaml 不手写）
+            # N号位 前缀：识别区域限定为该位次的菜单槽位分区
             target_step["region"] = (
                 f"{zone}号目标" if field == "target" else f"{zone}号头像"
             )
         steps.append(target_step)
     else:
-        # 无 target / avatar：双击本体——第一击触发技能，第二击加速动画播放
+        # 无 target / avatar：双击本体，第二击加速动画
         body["double"] = True
     return steps
 
 
-# 引用的名字段剥出位次前缀："1号位所长/2" → ("所长/2", 1)。
-# 前缀可省略；位次合法性由 _troop_zone 对照 troop 校验（1-6：1-3 前排、
-# 4-6 后备，各引用字段再按菜单槽位数收窄）
+# 引用的名字段剥出位次前缀："1号位所长/2" → ("所长/2", 1)
 def _split_position_prefix(ref):
     parts = [part.strip() for part in ref.split("/")]
     match = re.fullmatch(r"([1-6])号位(.+)", parts[0])
@@ -688,11 +594,8 @@ def _split_position_prefix(ref):
     return "/".join(parts), None
 
 
-# 御主技能3 + avatar 两名 → 推断换入从者占用的前排槽位，记入 swaps。
-# avatar 点击顺序 = 先换下、后换入：换下者须占前排（1-3）、换入者须为
-# 后备（位次全部 > 3），换入后占据换下者的槽位。推断不了（名字未登记、
-# 位次不符、换下者同名多副本）就静默跳过——换人声明只是信息来源，
-# 后续引用的合法性仍由 _troop_zone / _np_zone 校验兜底
+# 御主技能3 + avatar 两名 → 推断换入槽位记入 swaps；推断不了静默跳过，
+# 引用合法性仍由 _troop_zone / _np_zone 校验兜底
 def _infer_swap(entries, troop, swaps):
     out, incoming = entries[0], entries[1]
     if out.get("servant") is None or incoming.get("servant") is None:
@@ -712,19 +615,13 @@ def _infer_swap(entries, troop, swaps):
         if len(front) != 1:
             return
         slot = front[0]
-    # 按该从者全部键（本名 + 昵称）记录：引用处可能写昵称（姑姑）也可能
-    # 解析成规范名（喀耳刻），两个路径的查找键不同
+    # 按全部键（本名 + 昵称）记录：引用处可能写昵称也可能解析成规范名
     for key in incoming["servant"]:
         swaps[servants.normalize_name(key)] = slot
 
 
-# dead 离场声明条目 → 推断后备顶替并记入 swaps。击坠 / 献祭 / 即死技巧等
-# "前排离场、后备顶上"的机制统一归结为同一事实：前排某人离场，后备顶替
-# 进入离场者原槽位（FGO 队伍槽位固定不会前移）。换入状态与御主技能3换人
-# 共用 swaps，声明之后的 skill / np / target / avatar 裸引用自动使用换入
-# 槽位分区，跨回合持续；声明条目本身不点击、不生成任何子步骤。
-# 值 = 名字或名字列表（同一回合多人离场按声明顺序逐个推断）；名字可带
-# N号位 前缀指明同名多副本中离场的是哪一个
+# dead 离场声明 → 前排离场、后备顶替，记入 swaps（与换人共用，跨回合
+# 持续）；条目本身不点击不生成子步骤。值 = 名字或名字列表，可带 N号位 前缀
 def _declare_dead(skill, troop, swaps):
     for field in (
         "skill",
@@ -757,12 +654,9 @@ def _declare_dead(skill, troop, swaps):
         _infer_dead(name, troop, swaps)
 
 
-# dead 声明的单个离场者 → 推断顶替者并记入 swaps（见 _declare_dead）。
-# 离场槽位：换人状态优先（离场者可能是之前换入的后备，troop 位次仍是
-# 后备），否则取 troop 前排位次；同名多副本须用 N号位 前缀指明离场者。
-# 顶替者 = 未上过场（任一键无换人记录）的最小后备位次，FGO 后备按位次
-# 顺序上场。推断不了（离场者不在前排也无换人记录、后备打光、同名多副本
-# 歧义）响亮报错——与 _troop_zone 的显式 N号位 前缀逃生门衔接
+# dead 声明的单个离场者 → 推断顶替者并记入 swaps。离场槽位换人状态
+# 优先，否则取 troop 前排位次；顶替者 = 未上场的最小后备位次；
+# 推断不了响亮报错
 def _infer_dead(name, troop, swaps):
     ref, position = _split_position_prefix(name)
     servant = servants.load_servants().resolve(ref)
@@ -807,16 +701,13 @@ def _infer_dead(name, troop, swaps):
             f"dead 声明 {name!r}：后备已全部上场或阵亡，无法推断顶替者；"
             f"后续引用请直接写换入槽位前缀（如 3号位{ref}）"
         )
-    # 按顶替者全部键（本名 + 昵称）记录，与 _infer_swap 同款：引用处可能
-    # 写昵称（姑姑）也可能解析成规范名（喀耳刻），两个路径的查找键不同
+    # 按顶替者全部键（本名 + 昵称）记录，与 _infer_swap 同款
     for key in incoming:
         swaps[servants.normalize_name(key)] = slot
 
 
-# 未上场后备 → 顶替者 Servant：位次 > 3 且该位次从者的任一键都没有换人
-# 记录（上过场 = 在 swaps 中，无论当前在前排还是已阵亡，都不会再次上场）。
-# 同名多副本特例：离场者本人的另一份副本可直接顶替（前排那份刚离场）；
-# 其余还占着前排位次的从者（前排副本仍活着）不参与顶替
+# 未上场后备 → 顶替者：位次 > 3 且任一键无换人记录；
+# 离场者本人的另一份副本可直接顶替
 def _reserve_servant(troop, swaps, departed_keys):
     by_position = {}
     for key, pos_list in troop.items():
@@ -836,15 +727,9 @@ def _reserve_servant(troop, swaps, departed_keys):
     return None
 
 
-# 从者 → 位次：对照 troop 校验。同名多副本（一个名字占多个位次）
-# 时必须带 N号位 前缀；写前缀则校验该位次确实是该从者。
-# max_zone：该引用字段的菜单槽位数上限（技能栏/立绘菜单 3、头像菜单 6）。
-# post_swap：允许后备从者（ troop 位次全部 > max_zone）写 1-max_zone 的
-# 换入后位次前缀——换人上场后占据被换下从者的槽位，位次无从校验，
-# 前缀只当分区声明用。
-# swaps：御主技能3换人声明推断的换入状态（归一化名 → 换入槽位）。
-# 后备从者的裸引用直接用推断出的换入槽位；写了前缀则与推断结果互校，
-# 不一致说明换人声明或前缀写错了
+# 从者 → 位次：对照 troop 校验，同名多副本须带 N号位 前缀。
+# max_zone：菜单槽位上限（技能栏/立绘 3、头像 6）；post_swap：允许后备
+# 写换入后位次前缀；swaps：换入状态，裸引用自动用换入槽位
 def _troop_zone(
     servant_name,
     position,
@@ -877,9 +762,7 @@ def _troop_zone(
         if zone > max_zone:
             swapped = (swaps or {}).get(servants.normalize_name(servant_name))
             if swapped is not None and swapped <= max_zone:
-                # 御主技能3换人已声明：换入者占据换下者的前排槽位，
-                # 裸引用自动使用换入槽位分区
-                return swapped
+                return swapped  # 换人已声明，裸引用用换入槽位
             raise ValueError(
                 f"{context} {original_ref!r}：{servant_name!r} 是后备位次 "
                 f"（{zone}号位），上场前没有可用的位次分区；若之后有换人"
@@ -894,8 +777,7 @@ def _troop_zone(
             and all(pos > max_zone for pos in positions)
             and position <= max_zone
         ):
-            # 后备从者的换入后位次：无法对照 troop 校验；已有换人推断时
-            # 与之互校，前缀写错槽位会点错分区
+            # 换入后位次无法对照 troop 校验，与换人推断互校
             swapped = (swaps or {}).get(servants.normalize_name(servant_name))
             if swapped is not None and position != swapped:
                 raise ValueError(
@@ -911,10 +793,8 @@ def _troop_zone(
     return position
 
 
-# 宝具引用 → 宝具卡槽位次：宝具卡槽按从者位次固定（只有前排 1-3），对照
-# troop 校验。同名多副本（宝具卡面相同，模板区分不了位次）必须带 N号位
-# 前缀消歧；后备从者换人声明（swaps，见 _troop_zone）后的裸引用自动使用
-# 换入槽位；从者不在 troop 中时返回 None（无法定位卡槽，全屏识别兜底）
+# 宝具引用 → 宝具卡槽位次：卡槽按从者位次固定（只有前排 1-3），对照
+# troop 校验；后备换人后的裸引用自动用换入槽位；不在 troop 返回 None
 def _np_zone(servant_name, position, troop, original_ref, swaps=None):
     positions = troop.get(servants.normalize_name(servant_name)) or []
     if not positions:
@@ -940,8 +820,7 @@ def _np_zone(servant_name, position, troop, original_ref, swaps=None):
         if zone > 3:
             swapped = (swaps or {}).get(servants.normalize_name(servant_name))
             if swapped is not None and swapped <= 3:
-                # 御主技能3换人已声明：裸引用自动使用换入槽位分区
-                return swapped
+                return swapped  # 换人已声明，裸引用用换入槽位
             raise ValueError(
                 f"np 引用 {original_ref!r}：{servant_name!r} 是后备位次"
                 f"（{zone}号位），上场前没有宝具卡槽；若之前有换人"
@@ -951,8 +830,7 @@ def _np_zone(servant_name, position, troop, original_ref, swaps=None):
         return zone
     if position not in positions:
         if all(pos > 3 for pos in positions) and position <= 3:
-            # 后备从者的换入后位次：无法对照 troop 校验；已有换人推断时
-            # 与之互校，前缀写错槽位会点错分区
+            # 换入后位次无法对照 troop 校验，与换人推断互校
             swapped = (swaps or {}).get(servants.normalize_name(servant_name))
             if swapped is not None and position != swapped:
                 raise ValueError(

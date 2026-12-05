@@ -47,7 +47,7 @@ class AppController(QObject):
     runDialogRequested = Signal()
     # 异步连接结果 (ok, message)；QML 侧重置焦点等
     connectFinished = Signal(bool, str)
-    # 连接窗口的模拟器端口扫描完成（QML 更新下拉框候选）
+    # 模拟器扫描完成，QML 更新下拉框候选
     deviceListChanged = Signal()
     # 跳步请求已发出、尚未被执行端消费：跳步按钮防抖（QML 禁用绑定）
     skipPendingChanged = Signal()
@@ -101,7 +101,7 @@ class AppController(QObject):
         self._device_monitor = None
         self._disconnecting = False
 
-        # 连接窗口下拉框的模拟器端口候选（refreshDevices 异步扫描填充）
+        # 连接窗口下拉框的模拟器端口候选
         self._device_list = []
         self._scanning = False
 
@@ -142,7 +142,7 @@ class AppController(QObject):
     def initialPort(self):
         return self._initial_port
 
-    # 连接窗口下拉框的模拟器端口候选列表（升序）
+    # 连接窗口下拉框的模拟器端口候选
     @Property("QVariantList", notify=deviceListChanged)
     def deviceList(self):
         return self._device_list
@@ -609,8 +609,7 @@ class AppController(QObject):
 
     # ---- 设备连接 ----
 
-    # 异步扫描模拟器端口候选（连接窗口下拉框）：探测阻塞发生在
-    # QThreadPool 线程；重复触发直接忽略（防抖）
+    # 异步扫描模拟器端口候选，重复触发直接忽略
     @Slot()
     def refreshDevices(self):
         if self._scanning:
@@ -624,8 +623,7 @@ class AppController(QObject):
     def _on_devices_scanned(self, ports):
         self._scanning = False
         self.scanningChanged.emit()
-        # 列表内容没变就不发 deviceListChanged：QML 的 ComboBox 模型
-        # 重新赋值会重置选中项，静默扫描（展开下拉时）不该打断已选设备
+        # 列表没变就不发信号，避免 ComboBox 重置已选设备
         if self._device_list != list(ports):
             self._device_list = list(ports)
             self.deviceListChanged.emit()

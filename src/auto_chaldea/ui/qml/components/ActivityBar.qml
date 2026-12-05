@@ -4,9 +4,8 @@ import ".."
 
 pragma ComponentBehavior: Bound
 
-// 最左侧活动栏：菱形底板图标 + 金色选中指示（widgets/activity_bar.py 的
-// QML 版）。点击面板图标发 panelRequested；再次点击当前面板由 main.qml
-// 收起侧栏并清空选中
+// 最左侧活动栏：菱形图标，点击发 panelRequested；
+// 再次点击当前面板由 main.qml 收起侧栏
 Rectangle {
     id: bar
 
@@ -37,7 +36,6 @@ Rectangle {
         implicitWidth: 84
         implicitHeight: 80
 
-        // 焦点策略：选中全亮，未选中在菱形轮廓内叠深色幕压暗
         ActivityDiamond {
             anchors.centerIn: parent
             glyph: button.glyph

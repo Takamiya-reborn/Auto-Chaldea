@@ -134,9 +134,7 @@ def execute_graph(
     # 跳步推进用的渲染行映射：节点 → 其在步骤表中渲染的首行。UI 侧的
     # node_rows 与运行期图共用同一套节点名（expand_flow 保留节点名）；
     # 运行期内部节点（如苹果弹窗节点）不在表中，跳步时视为未渲染行
-    row_of = {
-        name: min(rows) for name, rows in (row_map or {}).items() if rows
-    }
+    row_of = {name: min(rows) for name, rows in (row_map or {}).items() if rows}
 
     raw_clicker = click_fn or (
         lambda x, y: click(x, y, adb_path=adb_path, device=device)
@@ -282,11 +280,8 @@ def _visit(
             print(f"[graph] aborted while waiting for {pending}")
             return None
         if should_skip is not None and should_skip():
-            # 跳过 = 推进图：按渲染行跳，一跳越过所有渲染在同一表格行的
-            # 节点（如「准备」= 选助战 + 开始任务 两个外壳节点，一跳全过）。
-            # 已在最后一行（终点候选集）时路由会自环回原候选集——此时忽略
-            # 本次点击继续等待：游戏没到结算画面时图无法再往前推，终止
-            # 整个任务（旧行为）或空转消费都不可取
+            # 按渲染行跳（一跳越过同一行的所有节点）；
+            # 已在最后一行时无处可推，忽略点击继续等待
             print(f"[graph] skip requested while waiting for {pending}")
             routed = _skip_advance(pending, nodes, row_of)
             if routed is not None and routed != pending:
