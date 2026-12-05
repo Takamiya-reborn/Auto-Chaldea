@@ -254,7 +254,8 @@ def _split_names(value):
 
 # 回合脚本条目 → 节点子步骤列表（复用 task_executor 的步骤语法）。
 # troop：归一化名/昵称 → 位次列表，skill 条目按位次生成技能栏分区。
-# swaps：换人状态（换入从者 → 换入槽位），由御主技能3声明推断、跨回合共享
+# swaps：换人状态（换入从者 → 换入槽位），由御主技能3换人声明与 dead 离场
+# 声明推断、跨回合共享
 def _battle_steps(battle, troop, swaps=None):
     if not isinstance(battle, dict):
         raise ValueError(f"Battle entry must be a mapping, got {battle!r}")
@@ -402,7 +403,8 @@ def _battle_steps(battle, troop, swaps=None):
 # troop：归一化名/昵称 → 位次列表。skill 条目的识别区域自动限定为该从者
 # 位次的技能栏分区（技能池图标全队通用，不分区会跨从者误命中）；
 # 同名多副本（自出 + 助战）用 "N号位名字/技能号" 前缀消歧。
-# swaps：御主技能3 + avatar 两名推断换入槽位（见 _infer_swap），跨回合共享
+# swaps：御主技能3换人（_infer_swap）/ dead 离场声明（_infer_dead）推断的
+# 换入槽位，跨回合共享
 def _skill_steps(skill, troop, swaps=None):
     if not isinstance(skill, dict):
         raise ValueError(f"Skill entry must be a mapping, got {skill!r}")
@@ -419,6 +421,12 @@ def _skill_steps(skill, troop, swaps=None):
                 f"skill 条目不再支持 {field!r}：troop 声明位次后按从者自动限定"
                 f"技能栏分区；同名多副本用 N号位 前缀消歧（如 1号位所长/2）: {skill!r}"
             )
+
+    # dead：离场声明条目——击坠 / 献祭 / 即死技巧等"前排离场、后备顶上"
+    # 的机制统一声明（不点击、不生成子步骤，只更新换人状态），见 _declare_dead
+    if skill.get("dead") is not None:
+        _declare_dead(skill, troop, swaps if swaps is not None else {})
+        return []
 
     # const：常量基础步骤——无识别的固定点击（命名坐标点等），原样透传，
     # 不参与动画加速分派
@@ -552,7 +560,7 @@ def _skill_steps(skill, troop, swaps=None):
                         swaps=swaps,
                     )
                     # 顺序点击各步各自分区；单一步骤时多个前缀必须一致
-                    #（一个选目标步骤只能限定一个菜单槽位分区）
+                    # （一个选目标步骤只能限定一个菜单槽位分区）
                     if not sequential:
                         if zone is not None and entry_zone != zone:
                             raise ValueError(
@@ -562,8 +570,12 @@ def _skill_steps(skill, troop, swaps=None):
                             )
                         zone = entry_zone
             entries.append(
-                {"templates": templates, "zone": entry_zone,
-                 "servant": servant, "position": position}
+                {
+                    "templates": templates,
+                    "zone": entry_zone,
+                    "servant": servant,
+                    "position": position,
+                }
             )
         # 御主技能3 + 两名头像 = 换人声明：先选换下的从者、再选换入的从者。
         # 据此推断换入从者占用的前排槽位并记入 swaps，之后的 skill / np
@@ -662,7 +674,9 @@ def _infer_swap(entries, troop, swaps):
     in_positions = troop.get(servants.normalize_name(incoming["servant"].name)) or []
     if not out_positions or not in_positions:
         return
-    if all(pos > 3 for pos in out_positions) or not all(pos > 3 for pos in in_positions):
+    if all(pos > 3 for pos in out_positions) or not all(
+        pos > 3 for pos in in_positions
+    ):
         return
     if out.get("position") is not None:
         slot = out["position"]
@@ -675,6 +689,124 @@ def _infer_swap(entries, troop, swaps):
     # 解析成规范名（喀耳刻），两个路径的查找键不同
     for key in incoming["servant"]:
         swaps[servants.normalize_name(key)] = slot
+
+
+# dead 离场声明条目 → 推断后备顶替并记入 swaps。击坠 / 献祭 / 即死技巧等
+# "前排离场、后备顶上"的机制统一归结为同一事实：前排某人离场，后备顶替
+# 进入离场者原槽位（FGO 队伍槽位固定不会前移）。换入状态与御主技能3换人
+# 共用 swaps，声明之后的 skill / np / target / avatar 裸引用自动使用换入
+# 槽位分区，跨回合持续；声明条目本身不点击、不生成任何子步骤。
+# 值 = 名字或名字列表（同一回合多人离场按声明顺序逐个推断）；名字可带
+# N号位 前缀指明同名多副本中离场的是哪一个
+def _declare_dead(skill, troop, swaps):
+    for field in (
+        "skill",
+        "master",
+        "const",
+        "target",
+        "avatar",
+        "pool",
+        "index",
+        "region",
+    ):
+        if skill.get(field) is not None:
+            raise ValueError(
+                f"Skill entry 'dead' is a declaration-only entry "
+                f"(no click, no steps); it cannot be combined with "
+                f"{field!r}: {skill!r}"
+            )
+    value = skill["dead"]
+    if isinstance(value, str):
+        names = [value.strip()]
+    elif isinstance(value, list):
+        names = [name.strip() if isinstance(name, str) else "" for name in value]
+    else:
+        names = []
+    if not names or not all(names):
+        raise ValueError(
+            f"Skill entry 'dead' must be a non-empty name or a list of names: {value!r}"
+        )
+    for name in names:
+        _infer_dead(name, troop, swaps)
+
+
+# dead 声明的单个离场者 → 推断顶替者并记入 swaps（见 _declare_dead）。
+# 离场槽位：换人状态优先（离场者可能是之前换入的后备，troop 位次仍是
+# 后备），否则取 troop 前排位次；同名多副本须用 N号位 前缀指明离场者。
+# 顶替者 = 未上过场（任一键无换人记录）的最小后备位次，FGO 后备按位次
+# 顺序上场。推断不了（离场者不在前排也无换人记录、后备打光、同名多副本
+# 歧义）响亮报错——与 _troop_zone 的显式 N号位 前缀逃生门衔接
+def _infer_dead(name, troop, swaps):
+    ref, position = _split_position_prefix(name)
+    servant = servants.load_servants().resolve(ref)
+    if servant is None:
+        raise ValueError(
+            f"dead 声明 {name!r}：{ref!r} 不是已登记角色，无法对照 troop 推断顶替者"
+        )
+    keys = [servants.normalize_name(key) for key in servant]
+    swapped_slot = next((swaps[key] for key in keys if key in swaps), None)
+    if swapped_slot is not None:
+        # 离场者本人是之前换入的后备：当前槽位以换人状态为准
+        slot = swapped_slot
+        if position is not None and position != slot:
+            raise ValueError(
+                f"dead 声明 {name!r}：换人状态显示 {ref} 当前在 {slot} 号位，"
+                f"与前缀 {position} 号位不一致"
+            )
+    else:
+        front = sorted({p for key in keys for p in (troop.get(key) or []) if p <= 3})
+        if not front:
+            raise ValueError(
+                f"dead 声明 {name!r}：{ref} 不在前排也没有换人记录，"
+                f"无需声明离场（后备从者上场请用换人声明）"
+            )
+        if position is not None:
+            if position not in front:
+                raise ValueError(
+                    f"dead 声明 {name!r}：troop 的 {position} 号位不是 "
+                    f"{ref}（其前排位次 {front}）"
+                )
+            slot = position
+        elif len(front) > 1:
+            raise ValueError(
+                f"dead 声明 {name!r}：{ref} 占多个前排位次 {front}"
+                f"（同名多副本），请用 N号位 前缀指明离场者"
+            )
+        else:
+            slot = front[0]
+    incoming = _reserve_servant(troop, swaps, keys)
+    if incoming is None:
+        raise ValueError(
+            f"dead 声明 {name!r}：后备已全部上场或阵亡，无法推断顶替者；"
+            f"后续引用请直接写换入槽位前缀（如 3号位{ref}）"
+        )
+    # 按顶替者全部键（本名 + 昵称）记录，与 _infer_swap 同款：引用处可能
+    # 写昵称（姑姑）也可能解析成规范名（喀耳刻），两个路径的查找键不同
+    for key in incoming:
+        swaps[servants.normalize_name(key)] = slot
+
+
+# 未上场后备 → 顶替者 Servant：位次 > 3 且该位次从者的任一键都没有换人
+# 记录（上过场 = 在 swaps 中，无论当前在前排还是已阵亡，都不会再次上场）。
+# 同名多副本特例：离场者本人的另一份副本可直接顶替（前排那份刚离场）；
+# 其余还占着前排位次的从者（前排副本仍活着）不参与顶替
+def _reserve_servant(troop, swaps, departed_keys):
+    by_position = {}
+    for key, pos_list in troop.items():
+        for pos in pos_list:
+            if pos > 3:
+                by_position.setdefault(pos, []).append(key)
+    db = servants.load_servants()
+    for pos in sorted(by_position):
+        candidates = by_position[pos]
+        if any(key in swaps for key in candidates):
+            continue
+        if set(candidates) & set(departed_keys):
+            return db.resolve(candidates[0])
+        if any(p <= 3 for key in candidates for p in (troop.get(key) or [])):
+            continue
+        return db.resolve(candidates[0])
+    return None
 
 
 # 从者 → 位次：对照 troop 校验。同名多副本（一个名字占多个位次）
