@@ -17,6 +17,9 @@ from auto_chaldea.utils.paths import ADB_PATH, TEMPLATE_DIR
 class TaskWorker(QThread):
     node_step = Signal(str, int, str)  # 参数：节点名、子步骤序号、状态
     skip_consumed = Signal()  # 一次"下一步"请求已被执行端消费（跳过生效）
+    # 图等待点被跳步推进：status=advanced/ignored、被跳过节点渲染的行列表、
+    # 落点行（-1 = 无渲染映射或忽略时无行）
+    skip_advanced = Signal(str, object, int)
     log_message = Signal(str)
     device_disconnected = Signal()
     finished_run = Signal(bool)  # 参数：任务是否完整跑完（未被停止）
@@ -117,6 +120,14 @@ class TaskWorker(QThread):
                 def progress(node, position, status):
                     self.node_step.emit(node, position, status)
 
+                # 跳步落点回报：落点行 None 归一为 -1（Qt 信号整型参数不带 None）
+                def skip_report(status, skipped_rows, landed_row):
+                    self.skip_advanced.emit(
+                        status,
+                        skipped_rows or [],
+                        -1 if landed_row is None else landed_row,
+                    )
+
                 result = execute_graph(
                     self._task,
                     adb_path=ADB_PATH,
@@ -128,6 +139,7 @@ class TaskWorker(QThread):
                     store=self._store,
                     progress=progress,
                     row_map=self._row_map,
+                    skip_report=skip_report,
                 )
                 end_reason = self._store.get("end_reason")
                 if end_reason:

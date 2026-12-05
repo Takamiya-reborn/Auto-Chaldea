@@ -101,6 +101,7 @@ def execute_graph(
     store=None,
     progress=None,
     row_map=None,
+    skip_report=None,
 ):
     # 沿任务图行走：每轮访问取一帧截图，按序尝试候选节点，命中即执行其动作
     if not isinstance(task, dict):
@@ -131,10 +132,10 @@ def execute_graph(
         if node.get("steps")
     }
 
-    # 跳步推进用的渲染行映射：节点 → 其在步骤表中渲染的首行。UI 侧的
+    # 跳步推进用的渲染行映射：节点 → 其在步骤表中渲染的全部行。UI 侧的
     # node_rows 与运行期图共用同一套节点名（expand_flow 保留节点名）；
     # 运行期内部节点（如苹果弹窗节点）不在表中，跳步时视为未渲染行
-    row_of = {name: min(rows) for name, rows in (row_map or {}).items() if rows}
+    rows_map = {name: list(rows) for name, rows in (row_map or {}).items() if rows}
 
     raw_clicker = click_fn or (
         lambda x, y: click(x, y, adb_path=adb_path, device=device)
@@ -172,7 +173,8 @@ def execute_graph(
             store=store,
             settled=settled,
             progress=progress,
-            row_of=row_of,
+            rows_map=rows_map,
+            skip_report=skip_report,
         )
         if outcome is None:
             # 等待超时且无法自救：图失败
@@ -203,8 +205,11 @@ def _visit(
     store=None,
     settled=None,
     progress=None,
-    row_of=None,
+    rows_map=None,
+    skip_report=None,
 ):
+    # 路由落点计算用的首行映射：节点 → 渲染首行
+    row_of = {name: min(rows) for name, rows in (rows_map or {}).items()}
     # 候选中声明了 timeout 的节点构成可选等待期限：超时视为已处理，
     # 取第一个可选节点直接前往其 next
     deadlines = [
@@ -285,7 +290,20 @@ def _visit(
             print(f"[graph] skip requested while waiting for {pending}")
             routed = _skip_advance(pending, nodes, row_of)
             if routed is not None and routed != pending:
+                # 回报落点：界面高亮落点行、把被跳过节点渲染的全部行标
+                # 「已跳过」（多行节点如战斗宏整块作废），并提示手动接管
+                if skip_report is not None:
+                    skipped = sorted(
+                        {row for name in pending for row in rows_map.get(name, [])}
+                    )
+                    skip_report(
+                        "advanced",
+                        skipped,
+                        _pending_row(routed, row_of),
+                    )
                 return routed
+            if skip_report is not None:
+                skip_report("ignored", None, None)
             print(f"[graph] skip has nowhere to advance from {pending}, ignored")
             continue
         if deadline is not None and time.monotonic() >= deadline:

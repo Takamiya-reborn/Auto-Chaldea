@@ -390,6 +390,7 @@ class AppController(QObject):
         for signal in (
             worker.node_step,
             worker.skip_consumed,
+            worker.skip_advanced,
             worker.device_disconnected,
             worker.log_message,
             worker.finished_run,
@@ -474,6 +475,7 @@ class AppController(QObject):
         )
         self._worker.node_step.connect(self._on_node_step)
         self._worker.skip_consumed.connect(self._on_skip_consumed)
+        self._worker.skip_advanced.connect(self._on_skip_advanced)
         self._worker.device_disconnected.connect(self._on_device_disconnected)
         self._worker.log_message.connect(self._on_log_message)
         self._worker.finished_run.connect(self._on_finished)
@@ -525,6 +527,21 @@ class AppController(QObject):
     def _on_skip_consumed(self):
         self._set_skip_pending(False)
         self._set_status("运行中", FGO["accent"])
+
+    # 跳步落点回报：高亮移到落点行（机器人现在等的行），被跳过节点渲染的
+    # 全部行写「已跳过」（多行节点如战斗宏整块作废）——反馈只在表格结果
+    # 列，状态行不另发消息；已在终点候选集时无处可推，高亮不动
+    def _on_skip_advanced(self, status, skipped_rows, landed_row):
+        if status != "advanced":
+            return
+        last = self._step_model.rowCount()
+        for row in skipped_rows:
+            if 0 <= row < last:
+                self._step_model.set_result(row, "已跳过", FGO["attention"])
+        if 0 <= landed_row < last:
+            self._running_row = landed_row
+            self.runningRowChanged.emit()
+            self._step_model.set_running_row(landed_row)
 
     # store 信号：新一轮周回开始——清空上一轮结果，避免旧状态覆盖堆积；
     # 高亮预置到「准备」锚点行，轮间空档（连续出击完成 → 选助战识别）
