@@ -71,7 +71,7 @@ Item {
                 }
                 OutlinedText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "在左侧模板库中点击一个模板查看大图"
+                    text: "在左侧点击一个模板查看大图"
                     font.pixelSize: Theme.headerPx
                 }
             }

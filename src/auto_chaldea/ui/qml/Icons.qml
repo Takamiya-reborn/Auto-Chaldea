@@ -19,7 +19,6 @@ QtObject {
     readonly property string stop: "\uf04d" // fa6s.stop
     readonly property string next: "\uf04e" // fa6s.forward
     readonly property string device: "\uf3cf" // fa6s.mobile-screen
-    readonly property string disconnect: "\ue560" // fa6s.plug-circle-xmark
     readonly property string folder: "\uf07b" // fa6s.folder
     readonly property string folderOpen: "\uf07c" // fa6s.folder-open
     readonly property string fileLines: "\uf15c" // fa6s.file-lines

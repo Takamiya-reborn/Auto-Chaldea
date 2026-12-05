@@ -283,13 +283,16 @@ def _visit(
             return None
         if should_skip is not None and should_skip():
             # 跳过 = 推进图：按渲染行跳，一跳越过所有渲染在同一表格行的
-            # 节点（如「准备」= 选助战 + 开始任务 两个外壳节点，一跳全过）
+            # 节点（如「准备」= 选助战 + 开始任务 两个外壳节点，一跳全过）。
+            # 已在最后一行（终点候选集）时路由会自环回原候选集——此时忽略
+            # 本次点击继续等待：游戏没到结算画面时图无法再往前推，终止
+            # 整个任务（旧行为）或空转消费都不可取
             print(f"[graph] skip requested while waiting for {pending}")
             routed = _skip_advance(pending, nodes, row_of)
-            if routed is not None:
+            if routed is not None and routed != pending:
                 return routed
-            print(f"[graph] skip with no route available from {pending}")
-            return None
+            print(f"[graph] skip has nowhere to advance from {pending}, ignored")
+            continue
         if deadline is not None and time.monotonic() >= deadline:
             return _route_on_timeout(pending, nodes)
         # 状态仓收尾：仅在收尾阶段（收尾标志由 _visit 在命中节点时维护）

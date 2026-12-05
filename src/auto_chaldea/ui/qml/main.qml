@@ -16,7 +16,7 @@ ApplicationWindow {
     title: "Auto-Chaldea"
     color: Theme.canvas
 
-    property int currentPanel: 0 // 0 任务 / 1 模板库 / 2 设置
+    property int currentPanel: 0 // 0 任务 / 1 模板 / 2 设置
     property bool panelVisible: true
 
     // 连接窗口（connect_window.qml）由 Python 侧先行加载；
@@ -48,8 +48,6 @@ ApplicationWindow {
                 activityBar.checkedIndex = index
             }
         }
-        // 手动断开：二次确认后走 App.requestDisconnect
-        onDisconnectRequested: disconnectConfirm.visible = true
     }
 
     Item {
@@ -105,17 +103,6 @@ ApplicationWindow {
     // ---- 执行次数对话框（App.requestRun 校验通过后弹出）----
     RunCountDialog {
         id: runCountDialog
-    }
-
-    // ---- 手动断开确认 ----
-    ConfirmDialog {
-        id: disconnectConfirm
-
-        dialogTitle: "断开设备"
-        message: App.devicePort > 0
-            ? "确定要断开当前设备（端口 " + App.devicePort + "）吗？"
-            : "确定要断开当前设备吗？"
-        onConfirmed: App.requestDisconnect()
     }
 
     Connections {

@@ -12,7 +12,7 @@ from PySide6.QtGui import QDesktopServices, QImage
 from auto_chaldea.core.task_loader import load_task_file
 from auto_chaldea.core.task_schema import task_step_view
 from auto_chaldea.ui.common.theme import FGO
-from auto_chaldea.ui.qml_bridge.connect_worker import ConnectWorker
+from auto_chaldea.ui.qml_bridge.connect_worker import ConnectWorker, DeviceScanWorker
 from auto_chaldea.ui.qml_bridge.models import (
     StepTableModel,
     TaskTreeModel,
@@ -47,12 +47,15 @@ class AppController(QObject):
     runDialogRequested = Signal()
     # 异步连接结果 (ok, message)；QML 侧重置焦点等
     connectFinished = Signal(bool, str)
+    # 连接窗口的模拟器端口扫描完成（QML 更新下拉框候选）
+    deviceListChanged = Signal()
     # 跳步请求已发出、尚未被执行端消费：跳步按钮防抖（QML 禁用绑定）
     skipPendingChanged = Signal()
 
     # ---- 属性变更信号 ----
     devicePortChanged = Signal()
     initialPortChanged = Signal()
+    scanningChanged = Signal()
     connectStateChanged = Signal()
     connectMessageChanged = Signal()
     taskSelectedChanged = Signal()
@@ -98,6 +101,10 @@ class AppController(QObject):
         self._device_monitor = None
         self._disconnecting = False
 
+        # 连接窗口下拉框的模拟器端口候选（refreshDevices 异步扫描填充）
+        self._device_list = []
+        self._scanning = False
+
         self._connect_state = "idle"  # idle / connecting / ok / failed
         self._connect_message = ""
 
@@ -134,6 +141,15 @@ class AppController(QObject):
     @Property(int, notify=initialPortChanged)
     def initialPort(self):
         return self._initial_port
+
+    # 连接窗口下拉框的模拟器端口候选列表（升序）
+    @Property("QVariantList", notify=deviceListChanged)
+    def deviceList(self):
+        return self._device_list
+
+    @Property(bool, notify=scanningChanged)
+    def scanning(self):
+        return self._scanning
 
     # 树空白处右键 → 在资源管理器中打开根目录
     @Property(str, constant=True)
@@ -592,6 +608,27 @@ class AppController(QObject):
             self._set_status("已停止", FGO["danger"])
 
     # ---- 设备连接 ----
+
+    # 异步扫描模拟器端口候选（连接窗口下拉框）：探测阻塞发生在
+    # QThreadPool 线程；重复触发直接忽略（防抖）
+    @Slot()
+    def refreshDevices(self):
+        if self._scanning:
+            return
+        self._scanning = True
+        self.scanningChanged.emit()
+        worker = DeviceScanWorker()
+        worker.signals.finished.connect(self._on_devices_scanned)
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_devices_scanned(self, ports):
+        self._scanning = False
+        self.scanningChanged.emit()
+        # 列表内容没变就不发 deviceListChanged：QML 的 ComboBox 模型
+        # 重新赋值会重置选中项，静默扫描（展开下拉时）不该打断已选设备
+        if self._device_list != list(ports):
+            self._device_list = list(ports)
+            self.deviceListChanged.emit()
 
     # 异步连接：阻塞调用发生在 QThreadPool 线程，取代旧
     # ConnectDialog 的 processEvents() 阻塞 hack

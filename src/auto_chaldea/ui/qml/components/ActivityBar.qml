@@ -11,7 +11,6 @@ Rectangle {
     id: bar
 
     signal panelRequested(int index)
-    signal disconnectRequested()
 
     // 默认选中任务面板（启动即任务页，对照旧版 set_checked(PANEL_TASKS)）
     property int checkedIndex: 0
@@ -36,27 +35,14 @@ Rectangle {
         property string label
 
         implicitWidth: 84
-        implicitHeight: 96
+        implicitHeight: 80
 
+        // 焦点策略：选中全亮，未选中在菱形轮廓内叠深色幕压暗
         ActivityDiamond {
-            anchors.horizontalCenter: parent.horizontalCenter
-            // 垂直居中并上移一点，给底部文字留空间
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -10
+            anchors.centerIn: parent
             glyph: button.glyph
-            lit: bar.checkedIndex === button.index
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 5
-            text: button.label
-            renderType: Text.NativeRendering
-            font.family: Theme.fontFamily
-            font.pixelSize: 11
-            font.bold: true
-            color: bar.checkedIndex === button.index ? Theme.goldText : Theme.textOnCream
+            label: button.label
+            dimmed: bar.checkedIndex !== button.index
         }
 
         TapHandler {
@@ -81,32 +67,13 @@ Rectangle {
         PanelButton {
             index: 1
             glyph: Icons.templates
-            label: "模板库"
+            label: "模板"
         }
 
-        // 弹性拉伸：断开按钮与设置贴底（与旧版布局一致）
+        // 弹性拉伸：设置贴底（与旧版布局一致）
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-        }
-
-        // 断开设备：不参与面板选中
-        Item {
-            implicitWidth: 84
-            implicitHeight: 76
-            opacity: App.devicePort > 0 ? 1.0 : 0.45
-
-            ActivityDiamond {
-                anchors.centerIn: parent
-                glyph: Icons.disconnect
-                lit: false
-            }
-            TapHandler {
-                onTapped: if (App.devicePort > 0) bar.disconnectRequested()
-            }
-            HoverHandler {
-                cursorShape: App.devicePort > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
-            }
         }
 
         // 设置固定在最底部，面板序号对应 PANEL_SETTINGS

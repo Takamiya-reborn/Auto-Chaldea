@@ -50,9 +50,10 @@ QtObject {
     readonly property color runBottom: "#c99b3f"
     readonly property color stopTop: "#a63a3a"
     readonly property color stopBottom: "#7c2430"
-    readonly property color diamondTop: "#ffffff"
-    readonly property color diamondBottom: "#e3ddc8"
-    readonly property color diamondDim: "#6b7d90"
+    // 菱形底板（浅灰蓝平板 + 金棕描边，游戏底部菜单同款）；
+    // 选中/未选中同配色，焦点区分由使用方压暗（opacity）表达
+    readonly property color diamondPlate: "#d4d9db"
+    readonly property color diamondPlateBorder: "#d7b08b"
     readonly property color pillGold: "#dac254"
     readonly property color guide: "#4d647f"
 
