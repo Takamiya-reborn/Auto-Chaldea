@@ -107,6 +107,10 @@ def _build_standard_farm(task):
             "_phase": "准备",
         },
     }
+    # 换人状态：御主技能3 + avatar 两名（先换下、后换入）推断换入从者
+    # 占用的前排槽位，跨回合持续（换上后一直前排）。裸引用后备从者时
+    # 自动使用换入槽位分区，无需手写 N号位 前缀
+    swaps = {}
     for position, turn in enumerate(turns):
         battle = _battle_node(position + 1)
         if position + 1 < len(turns):
@@ -117,7 +121,7 @@ def _build_standard_farm(task):
             "template": _T_ATTACK,
             "region": "右下",
             "action": "none",
-            "steps": _battle_steps(turn_map[turn], troop),
+            "steps": _battle_steps(turn_map[turn], troop, swaps),
             "next": next_candidates,
         }
     nodes.update(
@@ -249,8 +253,9 @@ def _split_names(value):
 
 
 # 回合脚本条目 → 节点子步骤列表（复用 task_executor 的步骤语法）。
-# troop：归一化名/昵称 → 位次列表，skill 条目按位次生成技能栏分区
-def _battle_steps(battle, troop):
+# troop：归一化名/昵称 → 位次列表，skill 条目按位次生成技能栏分区。
+# swaps：换人状态（换入从者 → 换入槽位），由御主技能3声明推断、跨回合共享
+def _battle_steps(battle, troop, swaps=None):
     if not isinstance(battle, dict):
         raise ValueError(f"Battle entry must be a mapping, got {battle!r}")
     if battle.get("attack") is not None:
@@ -266,7 +271,7 @@ def _battle_steps(battle, troop):
     skills = battle.get("skills") or []
     steps = []
     for skill in skills:
-        steps.extend(_skill_steps(skill, troop))
+        steps.extend(_skill_steps(skill, troop, swaps))
 
     cards = battle.get("cards")
     if cards:
@@ -324,7 +329,7 @@ def _battle_steps(battle, troop):
                             f"请先用 scripts/servant.py 建档案并登记宝具模板"
                         )
                     templates.extend(resolved)
-                    resolved_zone = _np_zone(ref, position, troop, name)
+                    resolved_zone = _np_zone(ref, position, troop, name, swaps)
                     if resolved_zone is not None:
                         if zone is not None and zone != resolved_zone:
                             raise ValueError(
@@ -390,13 +395,15 @@ def _battle_steps(battle, troop):
     return steps
 
 
-# 技能条目 → 子步骤列表：本体点击 + 可选 target 子步骤（选目标 + 延后双击）。
-# 技能条目只支持 skill / master / const；target 不是独立条目，而是挂在条目上的子步骤字段。
+# 技能条目 → 子步骤列表：本体点击 + 可选 target / avatar 子步骤（选目标 + 延后双击）。
+# 技能条目只支持 skill / master / const；target / avatar 不是独立条目，
+# 而是挂在条目上的子步骤字段（target 匹配立绘，avatar 匹配头像，二选一）。
 # 动画加速内化为双击 / 延后双击，不再生成显式的 Center 点击步骤。
 # troop：归一化名/昵称 → 位次列表。skill 条目的识别区域自动限定为该从者
 # 位次的技能栏分区（技能池图标全队通用，不分区会跨从者误命中）；
-# 同名多副本（自出 + 助战）用 "N号位名字/技能号" 前缀消歧
-def _skill_steps(skill, troop):
+# 同名多副本（自出 + 助战）用 "N号位名字/技能号" 前缀消歧。
+# swaps：御主技能3 + avatar 两名推断换入槽位（见 _infer_swap），跨回合共享
+def _skill_steps(skill, troop, swaps=None):
     if not isinstance(skill, dict):
         raise ValueError(f"Skill entry must be a mapping, got {skill!r}")
     if skill.get("center") is not None:
@@ -440,7 +447,16 @@ def _skill_steps(skill, troop):
         # 时任一命中，与 target 列表语义一致。名字可带 N号位 前缀指定副本
         ref, position = _split_position_prefix(str(skill["skill"]))
         resolved = servants.resolve_skill(ref)
-        zone = _troop_zone(resolved["servant"], position, troop, skill["skill"])
+        # 后备从者在换人声明（御主技能3）之后裸引用即用换入槽位分区；
+        # 无声明时才需要换入槽位前缀（如 3号位姑姑）
+        zone = _troop_zone(
+            resolved["servant"],
+            position,
+            troop,
+            skill["skill"],
+            post_swap=True,
+            swaps=swaps,
+        )
         if len(resolved["templates"]) == 1:
             step["template"] = resolved["templates"][0]
         else:
@@ -473,40 +489,133 @@ def _skill_steps(skill, troop):
         steps.append(body)
 
     target = skill.get("target")
-    if target:
-        # target 支持单个名字或名字列表：列表时 multi 模式取屏幕最靠前的
-        # 一个命中（与 cards 数组槽位语义一致），可兼容不同灵基立绘
-        if isinstance(target, str):
-            names = [target.strip()]
-        elif isinstance(target, list):
-            names = [name.strip() if isinstance(name, str) else "" for name in target]
+    avatar = skill.get("avatar")
+    if target and avatar:
+        raise ValueError(
+            f"Skill entry 'target' and 'avatar' are mutually exclusive "
+            f"(target matches portraits, avatar matches icons): {skill!r}"
+        )
+    # target 扫角色池全部立绘，avatar 扫全部头像（avatar*.png，与立绘按余部
+    # 一一配对），用于目标画面只出现头像图标、立绘匹配不到的场景。
+    # 名字可带 N号位 前缀：同名多副本（自出 + 助战）的立绘/头像相同，
+    # 按位次限定菜单槽位分区消歧（立绘 3 槽位、头像 6 槽位）
+    field, value = ("target", target) if target else ("avatar", avatar)
+    if value:
+        # 支持单个名字或名字列表。列表语义按字段分派：
+        #   target 列表 = multi 任一命中（一个选目标步骤，取屏幕最靠前的
+        #     一个命中，可兼容不同灵基立绘）——立绘选目标只点一次；
+        #   avatar 列表 = 顺序点击（换人是两步：先选换下的从者、再选换入的
+        #     从者），每个名字一个子步骤按序执行，号位前缀按名字各自生效
+        if isinstance(value, str):
+            names = [value.strip()]
+        elif isinstance(value, list):
+            names = [name.strip() if isinstance(name, str) else "" for name in value]
         else:
             names = []
         if not names or not all(names):
             raise ValueError(
-                f"Skill entry 'target' must be a non-empty name or a list "
+                f"Skill entry '{field}' must be a non-empty name or a list "
                 f"of names: {skill!r}"
             )
-        # target 子步骤：单击选目标，动画在选完后才开始播，
-        # 延后补第二击加速播放（延后双击）。
-        # 目标名优先走角色档案解析（角色 → 全部已登记立绘 / 指定形态），
+        # 目标名优先走角色档案解析（角色 → 角色池目录全部立绘/头像），
         # 不是已登记角色时按原始模板路径处理。
         # 表格不单独渲染目标行：并入技能行，标签追加 ->目标名
-        parts = []
-        for name in names:
-            templates = servants.resolve_target(name)
-            if templates is None:
-                parts.append(f"角色池/{name}")
-            else:
-                parts.extend(templates)
-        target_label = (
-            f"->{names[0]}" if len(names) == 1 else "->[" + ", ".join(names) + "]"
+        # （avatar 带头像: 前缀，与 target 行区分）
+        sequential = field == "avatar" and len(names) > 1
+        resolver = (
+            servants.resolve_target if field == "target" else servants.resolve_avatar
         )
+        entries = []
+        zone = None
+        for name in names:
+            ref, position = _split_position_prefix(name)
+            templates = resolver(ref)
+            servant = None
+            entry_zone = None
+            if templates is None:
+                if position is not None:
+                    raise ValueError(
+                        f"Skill entry '{field}' {name!r}: N号位 前缀需要已登记角色，"
+                        f"{ref!r} 不是已登记角色（将按原始模板路径处理）"
+                    )
+                templates = [f"角色池/{ref}"]
+            else:
+                servant = servants.load_servants().resolve(ref)
+                if position is not None:
+                    entry_zone = _troop_zone(
+                        servant.name,
+                        position,
+                        troop,
+                        name,
+                        context=f"{field} 引用",
+                        max_zone=6 if field == "avatar" else 3,
+                        swaps=swaps,
+                    )
+                    # 顺序点击各步各自分区；单一步骤时多个前缀必须一致
+                    #（一个选目标步骤只能限定一个菜单槽位分区）
+                    if not sequential:
+                        if zone is not None and entry_zone != zone:
+                            raise ValueError(
+                                f"Skill entry '{field}' {names!r}: 各目标的 N号位 "
+                                f"前缀不一致（{zone} / {entry_zone}），一个选目标"
+                                f"步骤只能限定一个菜单槽位分区"
+                            )
+                        zone = entry_zone
+            entries.append(
+                {"templates": templates, "zone": entry_zone,
+                 "servant": servant, "position": position}
+            )
+        # 御主技能3 + 两名头像 = 换人声明：先选换下的从者、再选换入的从者。
+        # 据此推断换入从者占用的前排槽位并记入 swaps，之后的 skill / np
+        # 裸引用自动使用换入槽位分区，无需手写 N号位 前缀
+        if swaps is not None and master_number == 3 and len(entries) == 2:
+            _infer_swap(entries, troop, swaps)
+        prefix = "" if field == "target" else "头像:"
+        if sequential:
+            target_label = "->" + prefix + "→".join(names)
+        elif len(names) == 1:
+            target_label = f"->{prefix}{names[0]}"
+        else:
+            target_label = "->[" + ", ".join(prefix + name for name in names) + "]"
         # 标签挂在合并行的首步上：skill 行是本体，master 行在菜单点击步
         if "_label" in step:
             step["_label"] += target_label
         else:
             step["_label"] = target_label.lstrip(">")
+        if sequential:
+            # 顺序点击：中间步只单击推进菜单
+            for entry in entries[:-1]:
+                avatar_step = {"template": ",".join(entry["templates"])}
+                if len(entry["templates"]) > 1:
+                    avatar_step["mode"] = "multi"
+                    avatar_step["count"] = 1
+                if entry["zone"] is not None:
+                    avatar_step["region"] = f"{entry['zone']}号头像"
+                steps.append({**avatar_step, "_merge_prev": True})
+            entry = entries[-1]
+            avatar_step = {
+                "template": ",".join(entry["templates"]),
+                "_merge_prev": True,
+            }
+            if len(entry["templates"]) > 1:
+                avatar_step["mode"] = "multi"
+                avatar_step["count"] = 1
+            if entry["zone"] is not None:
+                avatar_step["region"] = f"{entry['zone']}号头像"
+            steps.append(avatar_step)
+            if master_number == 3 and len(entries) == 2:
+                # 御主技能3换人：选完两人后须点「进行更替」按钮才执行换人；
+                # 末步不双击（此时画面静止等待确认），延后双击挂在确认步上
+                # ——点击后动画开始，第二击加速播放
+                steps.append(
+                    {
+                        "template": "基本/进行更替",
+                        "double": TARGET_DOUBLE_DELAY,
+                        "_merge_prev": True,
+                    }
+                )
+            return steps
+        parts = [t for entry in entries for t in entry["templates"]]
         target_step = {
             "template": ",".join(parts),
             "double": TARGET_DOUBLE_DELAY,
@@ -515,53 +624,139 @@ def _skill_steps(skill, troop):
         if len(parts) > 1:
             target_step["mode"] = "multi"
             target_step["count"] = 1
+        if zone is not None:
+            # N号位 前缀：识别区域限定为该位次的菜单槽位分区（立绘 1-3 号目标 /
+            # 头像 1-6 号头像，区域别名见 task_schema，yaml 不手写）
+            target_step["region"] = (
+                f"{zone}号目标" if field == "target" else f"{zone}号头像"
+            )
         steps.append(target_step)
     else:
-        # 无 target：双击本体——第一击触发技能，第二击加速动画播放
+        # 无 target / avatar：双击本体——第一击触发技能，第二击加速动画播放
         body["double"] = True
     return steps
 
 
-# skill 引用的名字段剥出位次前缀："1号位所长/2" → ("所长/2", 1)。
-# 前缀可省略；位次合法性由 _troop_zone 对照 troop 校验
+# 引用的名字段剥出位次前缀："1号位所长/2" → ("所长/2", 1)。
+# 前缀可省略；位次合法性由 _troop_zone 对照 troop 校验（1-6：1-3 前排、
+# 4-6 后备，各引用字段再按菜单槽位数收窄）
 def _split_position_prefix(ref):
     parts = [part.strip() for part in ref.split("/")]
-    match = re.fullmatch(r"([1-3])号位(.+)", parts[0])
+    match = re.fullmatch(r"([1-6])号位(.+)", parts[0])
     if match:
         parts[0] = match.group(2).strip()
         return "/".join(parts), int(match.group(1))
     return "/".join(parts), None
 
 
-# 从者 → 技能栏分区位次：对照 troop 校验。同名多副本（一个名字占多个位次）
-# 时必须带 N号位 前缀；写前缀则校验该位次确实是该从者
-def _troop_zone(servant_name, position, troop, original_ref):
+# 御主技能3 + avatar 两名 → 推断换入从者占用的前排槽位，记入 swaps。
+# avatar 点击顺序 = 先换下、后换入：换下者须占前排（1-3）、换入者须为
+# 后备（位次全部 > 3），换入后占据换下者的槽位。推断不了（名字未登记、
+# 位次不符、换下者同名多副本）就静默跳过——换人声明只是信息来源，
+# 后续引用的合法性仍由 _troop_zone / _np_zone 校验兜底
+def _infer_swap(entries, troop, swaps):
+    out, incoming = entries[0], entries[1]
+    if out.get("servant") is None or incoming.get("servant") is None:
+        return
+    out_positions = troop.get(servants.normalize_name(out["servant"].name)) or []
+    in_positions = troop.get(servants.normalize_name(incoming["servant"].name)) or []
+    if not out_positions or not in_positions:
+        return
+    if all(pos > 3 for pos in out_positions) or not all(pos > 3 for pos in in_positions):
+        return
+    if out.get("position") is not None:
+        slot = out["position"]
+    else:
+        front = [pos for pos in out_positions if pos <= 3]
+        if len(front) != 1:
+            return
+        slot = front[0]
+    # 按该从者全部键（本名 + 昵称）记录：引用处可能写昵称（姑姑）也可能
+    # 解析成规范名（喀耳刻），两个路径的查找键不同
+    for key in incoming["servant"]:
+        swaps[servants.normalize_name(key)] = slot
+
+
+# 从者 → 位次：对照 troop 校验。同名多副本（一个名字占多个位次）
+# 时必须带 N号位 前缀；写前缀则校验该位次确实是该从者。
+# max_zone：该引用字段的菜单槽位数上限（技能栏/立绘菜单 3、头像菜单 6）。
+# post_swap：允许后备从者（ troop 位次全部 > max_zone）写 1-max_zone 的
+# 换入后位次前缀——换人上场后占据被换下从者的槽位，位次无从校验，
+# 前缀只当分区声明用。
+# swaps：御主技能3换人声明推断的换入状态（归一化名 → 换入槽位）。
+# 后备从者的裸引用直接用推断出的换入槽位；写了前缀则与推断结果互校，
+# 不一致说明换人声明或前缀写错了
+def _troop_zone(
+    servant_name,
+    position,
+    troop,
+    original_ref,
+    context="skill 引用",
+    max_zone=3,
+    post_swap=False,
+    swaps=None,
+):
     positions = troop.get(servants.normalize_name(servant_name)) or []
     if not positions:
         raise ValueError(
-            f"skill 引用 {original_ref!r}：{servant_name!r} 不在 troop 中，"
+            f"{context} {original_ref!r}：{servant_name!r} 不在 troop 中，"
             f"请把该从者加进 troop 或检查名字"
+        )
+    if position is not None and position > max_zone:
+        raise ValueError(
+            f"{context} {original_ref!r}：位次 {position} 超出范围，"
+            f"该引用最多 {max_zone} 号位"
         )
     if position is None:
         if len(positions) > 1:
             raise ValueError(
-                f"skill 引用 {original_ref!r}：{servant_name!r} 占 troop 多个位次 "
+                f"{context} {original_ref!r}：{servant_name!r} 占 troop 多个位次 "
                 f"{positions}（自出/助战同名副本），请用 N号位 前缀消歧，"
                 f"如 {positions[0]}号位{servant_name!r}"
             )
-        return positions[0]
+        zone = positions[0]
+        if zone > max_zone:
+            swapped = (swaps or {}).get(servants.normalize_name(servant_name))
+            if swapped is not None and swapped <= max_zone:
+                # 御主技能3换人已声明：换入者占据换下者的前排槽位，
+                # 裸引用自动使用换入槽位分区
+                return swapped
+            raise ValueError(
+                f"{context} {original_ref!r}：{servant_name!r} 是后备位次 "
+                f"（{zone}号位），上场前没有可用的位次分区；若之后有换人"
+                f"（御主技能3 + avatar: [换下, 换入]），请把本引用移到换人"
+                f"之后即可自动使用换入槽位，否则写换入槽位前缀"
+                f"（如 3号位{servant_name!r}）"
+            )
+        return zone
     if position not in positions:
+        if (
+            post_swap
+            and all(pos > max_zone for pos in positions)
+            and position <= max_zone
+        ):
+            # 后备从者的换入后位次：无法对照 troop 校验；已有换人推断时
+            # 与之互校，前缀写错槽位会点错分区
+            swapped = (swaps or {}).get(servants.normalize_name(servant_name))
+            if swapped is not None and position != swapped:
+                raise ValueError(
+                    f"{context} {original_ref!r}：换人声明推断 {servant_name!r} "
+                    f"换入 {swapped} 号位，与前缀 {position} 号位不一致，"
+                    f"请检查 avatar 换人顺序（先换下、后换入）或前缀"
+                )
+            return position
         raise ValueError(
-            f"skill 引用 {original_ref!r}：troop 的 {position}号位 不是 "
+            f"{context} {original_ref!r}：troop 的 {position}号位 不是 "
             f"{servant_name!r}（它在 {positions} 位）"
         )
     return position
 
 
-# 宝具引用 → 宝具卡槽位次：宝具卡槽按从者位次固定，对照 troop 校验。
-# 同名多副本（宝具卡面相同，模板区分不了位次）必须带 N号位 前缀消歧；
-# 从者不在 troop 中时返回 None（无法定位卡槽，全屏识别兜底）
-def _np_zone(servant_name, position, troop, original_ref):
+# 宝具引用 → 宝具卡槽位次：宝具卡槽按从者位次固定（只有前排 1-3），对照
+# troop 校验。同名多副本（宝具卡面相同，模板区分不了位次）必须带 N号位
+# 前缀消歧；后备从者换人声明（swaps，见 _troop_zone）后的裸引用自动使用
+# 换入槽位；从者不在 troop 中时返回 None（无法定位卡槽，全屏识别兜底）
+def _np_zone(servant_name, position, troop, original_ref, swaps=None):
     positions = troop.get(servants.normalize_name(servant_name)) or []
     if not positions:
         if position is not None:
@@ -570,6 +765,11 @@ def _np_zone(servant_name, position, troop, original_ref):
                 f"无法定位宝具卡槽；请把该从者加进 troop 或去掉 N号位 前缀"
             )
         return None
+    if position is not None and position > 3:
+        raise ValueError(
+            f"np 引用 {original_ref!r}：宝具卡槽只有前排 1-3 号位，"
+            f"后备从者上场后请写换入槽位的 N号位 前缀"
+        )
     if position is None:
         if len(positions) > 1:
             raise ValueError(
@@ -577,8 +777,31 @@ def _np_zone(servant_name, position, troop, original_ref):
                 f"{positions}（自出/助战同名副本），请用 N号位 前缀消歧，"
                 f"如 {positions[0]}号位{servant_name!r}"
             )
-        return positions[0]
+        zone = positions[0]
+        if zone > 3:
+            swapped = (swaps or {}).get(servants.normalize_name(servant_name))
+            if swapped is not None and swapped <= 3:
+                # 御主技能3换人已声明：裸引用自动使用换入槽位分区
+                return swapped
+            raise ValueError(
+                f"np 引用 {original_ref!r}：{servant_name!r} 是后备位次"
+                f"（{zone}号位），上场前没有宝具卡槽；若之前有换人"
+                f"（御主技能3 + avatar: [换下, 换入]），裸引用会自动使用"
+                f"换入槽位，否则请写换入槽位前缀（如 3号位{servant_name!r}）"
+            )
+        return zone
     if position not in positions:
+        if all(pos > 3 for pos in positions) and position <= 3:
+            # 后备从者的换入后位次：无法对照 troop 校验；已有换人推断时
+            # 与之互校，前缀写错槽位会点错分区
+            swapped = (swaps or {}).get(servants.normalize_name(servant_name))
+            if swapped is not None and position != swapped:
+                raise ValueError(
+                    f"np 引用 {original_ref!r}：换人声明推断 {servant_name!r} "
+                    f"换入 {swapped} 号位，与前缀 {position} 号位不一致，"
+                    f"请检查 avatar 换人顺序（先换下、后换入）或前缀"
+                )
+            return position
         raise ValueError(
             f"np 引用 {original_ref!r}：troop 的 {position}号位 不是 "
             f"{servant_name!r}（它在 {positions} 位）"

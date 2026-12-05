@@ -4,7 +4,8 @@
 # null 字段 = 待截图登记：档案可以留空慢慢补，只有任务引用到时才会报错。
 # 角色池截图命名：portraitN.png / avatarN.png = 灵基第 N 阶段立绘/头像，
 # portrait_形态名.png / avatar_形态名.png = 灵衣/变体；
-# 立绘填数字/形态名（或留 null）时自动按此约定映射，avatar 仅供后续场景引用
+# 立绘填数字/形态名（或留 null）时自动按此约定映射；头像无档案字段，
+# 由 target / avatar 字段直接扫目录引用（立绘/头像同理，同名多副本用 N号位 消歧）
 
 import re
 
@@ -52,24 +53,8 @@ def _portrait_names(value, context):
     # 单字符串里按半角逗号拆分（无括号简写 模板: A, B）；全角逗号不拆——
     # 宝具名本身含全角逗号（吾坚毅之子啊，必抗创世之理）
     return [
-        piece
-        for name in names
-        for piece in re.split(r",", str(name).strip())
-        if piece
+        piece for name in names for piece in re.split(r",", str(name).strip()) if piece
     ]
-
-
-def _portrait_stem(name, directory, index):
-    # 立绘登记值 → 角色池模板文件 stem：
-    #   数字（灵基阶段号）→ portraitN；形态名（灵衣/变体）→ portrait_形态名
-    # 未登记（null）时按灵基序号兜底：portrait<N>.png 已存在即视为登记
-    if name is None:
-        stem = f"portrait{index}"
-        if (TEMPLATE_DIR / "角色池" / directory / f"{stem}.png").exists():
-            return stem
-        return None
-    value = str(name).strip()
-    return f"portrait{value}" if value.isdigit() else f"portrait_{value}"
 
 
 class Servant:
@@ -244,11 +229,14 @@ def resolve_skill(ref):
 
 def resolve_troop(entries):
     # troop 字段 → 归一化名/昵称 → 位次列表（1 起）。
-    # 位次 = 队伍顺序（1-3 人），决定技能栏分区（1/2/3号位）；同名多副本
-    # （自出 + 助战）合法，此时一个名字对应多个位次，
+    # 位次 = 队伍顺序：1-3 前排（决定技能栏分区 1/2/3号位与宝具卡槽分区）、
+    # 4-6 后备（换人替补，只有 target / avatar 引用需要用到位次）；
+    # 同名多副本（自出 + 助战）合法，此时一个名字对应多个位次，
     # 引用其技能时须写 "N号位名字/技能号" 前缀消歧
-    if not isinstance(entries, list) or not 1 <= len(entries) <= 3:
-        raise ValueError(f"troop 须为位次顺序的从者名列表（1-3 人）: {entries!r}")
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 6:
+        raise ValueError(
+            f"troop 须为位次顺序的从者名列表（1-6 人：1-3 前排、4-6 后备）: {entries!r}"
+        )
     db = load_servants()
     positions = {}
     for position, entry in enumerate(entries, 1):
@@ -265,77 +253,53 @@ def resolve_troop(entries):
     return positions
 
 
-def resolve_target(ref):
+def _resolve_portrait_ref(ref, kind):
     # 角色引用 → 角色池模板列表；非角色引用返回 None（调用方按原始模板路径处理）
-    # 名字            → 该角色全部已登记立绘（多形态并列，任一命中）
-    # 名字/灵基序号    → 指定灵基第 N 条，取该条已登记立绘（如 奥尔加玛丽/1）
-    # 名字/形态名      → 按灵基显示名或立绘文件名过滤（如 摩根/冬之女王）
+    # 不做灵基/形态的显式指定：直接扫 角色池/<名称>/ 下全部
+    # portrait*.png（target）/ avatar*.png（avatar，与立绘按余部一一配对命名）
+    # 名字        → 目录下全部立绘/头像（并列任一命中）
+    # 名字/序号    → portrait{N}.png / avatar{N}.png（如 奥尔加玛丽/1，须已截）
+    # 名字/形态名  → portrait_{形态名}.png / avatar_{形态名}.png（如 摩根/冬之女王）
+    # 同名多副本（自出 + 助战占多个位次）的消歧由调用方用 N号位 前缀处理
     db = load_servants()
     parts = [part.strip() for part in str(ref).split("/")]
     if len(parts) > 2:
-        raise ValueError(f"target {ref!r} 段数过多，须为 名字 或 名字/形态")
+        raise ValueError(f"{kind} {ref!r} 段数过多，须为 名字 或 名字/形态")
     servant = db.resolve(parts[0])
     if servant is None:
         return None
-    directory = servant.name
-
-    def stems(form, index):
-        # 灵基条目的立绘登记值 → 模板 stem 列表（登记值本身保留，供 形态名 过滤）
-        values = form["立绘"]
-        if values is None:
-            auto = _portrait_stem(None, directory, index)
-            return [auto] if auto else []
-        return [_portrait_stem(value, directory, index) for value in values]
-
+    directory = TEMPLATE_DIR / "角色池" / servant.name
+    prefix = "avatar" if kind == "avatar" else "portrait"
+    noun = "头像" if kind == "avatar" else "立绘"
     if len(parts) == 1:
-        names = []
-        for index, form in enumerate(servant.forms, start=1):
-            for stem in stems(form, index):
-                if stem not in names:
-                    names.append(stem)
-        if not names:
+        stems = [path.stem[len(prefix) :] for path in directory.glob(f"{prefix}*.png")]
+        if not stems:
             raise ValueError(
-                f"target {ref!r}：{servant.name} 的灵基立绘均未登记"
-                f"（{servant.path.name}），请先补 角色池/portraitN.png 截图"
+                f"{kind} {ref!r}：{servant.name} 还没有已截的{noun}，"
+                f"请先截 角色池/{servant.name}/{prefix}N.png"
             )
     else:
         selector = parts[1]
-        if selector.isdigit():
-            index = int(selector)
-            if not 1 <= index <= len(servant.forms):
-                raise ValueError(
-                    f"target {ref!r}：{servant.name} 只有 {len(servant.forms)} 条灵基，"
-                    f"没有第 {index} 条"
-                )
-            names = stems(servant.forms[index - 1], index)
-            if not names:
-                raise ValueError(
-                    f"target {ref!r}：{servant.name} 灵基第 {index} 条"
-                    f"（{servant.forms[index - 1]['名称']}）的立绘未登记"
-                    f"（{servant.path.name}），请先补 角色池/portrait{index}.png 截图"
-                )
-        else:
-            matched = []
-            for index, form in enumerate(servant.forms, start=1):
-                portraits = form["立绘"] or []
-                if (
-                    normalize_name(selector) == normalize_name(form["名称"])
-                    or selector in portraits
-                ):
-                    for stem in stems(form, index):
-                        if stem not in matched:
-                            matched.append(stem)
-            if not matched:
-                available = [
-                    f"{index}:{form['名称']}"
-                    for index, form in enumerate(servant.forms, start=1)
-                ]
-                raise ValueError(
-                    f"target {ref!r}：{servant.name} 没有形态 {selector!r}，"
-                    f"可用灵基：{available}"
-                )
-            names = matched
-    return [f"角色池/{directory}/{name}" for name in names]
+        stem = f"{selector}" if selector.isdigit() else f"_{selector}"
+        if not (directory / f"{prefix}{stem}.png").exists():
+            raise ValueError(
+                f"{kind} {ref!r}：角色池/{servant.name}/{prefix}{stem}.png 未登记，"
+                f"请先补该{noun}截图"
+            )
+        stems = [stem]
+    # 灵基阶段号按数值序排前、形态名排后，multi 模式取最靠前命中时稳定可预期
+    stems.sort(key=lambda s: (0, int(s)) if s.isdigit() else (1, s))
+    return [f"角色池/{servant.name}/{prefix}{stem}" for stem in stems]
+
+
+def resolve_target(ref):
+    # target 字段的值 → 立绘模板列表（目标菜单匹配立绘）
+    return _resolve_portrait_ref(ref, "target")
+
+
+def resolve_avatar(ref):
+    # avatar 字段的值 → 头像模板列表（avatar*.png，与立绘按余部一一配对命名）
+    return _resolve_portrait_ref(ref, "avatar")
 
 
 def resolve_np(name):
