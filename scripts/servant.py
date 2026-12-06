@@ -2,20 +2,19 @@
 # 参数即 https://fgo.wiki/w/<参数> 的页面名（支持重定向页，如 杀狐 → 光之高扬斯卡娅）。
 # 名称按 wiki 页面名取：页面标题带括号后缀时（同名不同职介，如 幼体／提亚马特(Archer)）
 # 含后缀，避免与本体档案的名称/昵称键冲突。
-# 自动字段：名称/昵称/职介/灵基名单/技能名注释
+# 自动字段：名称/昵称/职介/技能名注释
 # 名字字段里的 wiki 标记自动还原成显示文本：{{黑幕|X}}/{{ruby|X|...}} 取 X，
 # 删 HTML 注释/标签，[[链接]] 取显示文本（如 山鲁佐德/志度内的卡面名带标记）
-# 人工字段：立绘/图标/模板 映射（骨架里全部 null，生成后按提示补截图归属）
+# 人工字段：图标/模板 映射（骨架里全部 null，生成后按提示补截图归属）
 #
 #   python scripts/servant.py 光之高扬斯卡娅            # 生成档案
 #   python scripts/servant.py 杀狐 --print              # 只打印不落盘
 #   python scripts/servant.py 摩根                      # 档案已存在时合并更新（见下）
 #   python scripts/servant.py 摩根 --force              # 覆盖重建（丢手工编辑，慎用）
-#   python scripts/servant.py check                     # 模板体检（引用缺失/孤儿截图/头像配对）
+#   python scripts/servant.py check                     # 模板体检（孤儿截图/头像配对）
 #
 # 已有档案时的合并更新规则（游戏版本更新后重跑同一页面即可）：
 #   昵称：本地与 wiki 取并集，本地已有的顺序不变
-#   灵基：只追加本地没有的形态名（新灵衣/新阶段），既有条目与立绘取值不动
 #   技能/宝具：只把注释刷新为 wiki 最新名称（强化链），取值一律不动
 
 import argparse
@@ -32,7 +31,6 @@ TEMPLATE_DIR = REPO_ROOT / "assets" / "template"
 WIKI_BASE = "https://fgo.wiki/"
 API = WIKI_BASE + "api.php"
 
-STAGE_CHARS = {"一": 1, "二": 2, "三": 3, "四": 4, "１": 1, "２": 2, "３": 3, "４": 4}
 # Windows 文件名非法字符（从者名一般不含，出现时替换并提示）
 ILLEGAL_FILENAME = re.compile(r'[\\/:*?"<>|]')
 
@@ -161,47 +159,10 @@ def parse_servant(title, text):
         if a.strip()
     ]
 
-    # 各阶段显示名：优先中文卡面名N（不同阶段不同名字的从者，如 U－奥尔加玛丽）
-    battle_name = clean_markup(base.get("中文战斗名") or name)
-    stage_names = {
-        1: clean_markup(base.get("中文卡面名") or battle_name),
-        2: clean_markup(
-            base.get("中文卡面名2") or base.get("中文卡面名") or battle_name
-        ),
-        3: clean_markup(base.get("中文卡面名3") or battle_name),
-        4: clean_markup(base.get("中文卡面名4") or battle_name),
-    }
-
-    # 立绘N：第N阶段 → 灵基条目；其余标签（简易灵衣：X、扩大版等）→ 灵衣/变体条目
-    stage_numbers, extras = [], []
-    for key, label in base.items():
-        if not re.fullmatch(r"立绘\d+", key) or not label:
-            continue
-        match = re.fullmatch(r"第([一二三四１-４])阶段", label)
-        number = STAGE_CHARS.get(match.group(1)) if match else None
-        if number:
-            stage_numbers.append(number)
-        else:
-            # 灵衣卡面名可能单独给出（如 C.I.E.L 无眼镜模式 → 中文卡面名6）
-            index = re.search(r"\d+", key).group() if re.search(r"\d+", key) else ""
-            extra_name = (
-                clean_markup(base.get(f"中文卡面名{index}") or "") or stage_names[1]
-            )
-            extras.append((clean_markup(label), extra_name))
-
-    stages = [
-        {"阶段": number, "名称": stage_names[number].strip()}
-        for number in sorted(set(stage_numbers))
-    ]
-    if not stages:
-        stages = [{"阶段": None, "名称": battle_name.strip()}]
-
     return {
         "name": name,
         "class": class_name,
         "aliases": aliases,
-        "stages": stages,
-        "extras": extras,
         "skills": parse_skill_names(text),
         "nps": parse_np_names(text),
     }
@@ -216,14 +177,6 @@ def build_yaml(info):
     if info["aliases"]:
         lines.append(f"昵称: [{', '.join(info['aliases'])}]")
     lines.append(f"职介: {info['class']}")
-    lines.append("")
-    lines.append("灵基:")
-    for stage in info["stages"]:
-        lines.append(f"  - {{ 名称: {stage['名称']}, 立绘: null }}")
-    for label, extra_name in info["extras"]:
-        lines.append(
-            f"  - {{ 名称: {extra_name.strip()}, 立绘: null }}   # 灵衣/变体：{label}"
-        )
     lines.append("")
     lines.append("技能:")
     for slot in ("1", "2", "3"):
@@ -245,12 +198,6 @@ def parse_flow_list(text):
     if text and text != "null":
         return [text]
     return []
-
-
-def entry_name(line):
-    # 取灵基条目 `- { 名称: X, 立绘: ... }` 中的 X；贪婪匹配容忍名称里含逗号
-    match = re.search(r"名称:\s*(.*),\s*立绘:", line)
-    return match.group(1).strip() if match else None
 
 
 def update_yaml(existing_text, info):
@@ -280,42 +227,6 @@ def update_yaml(existing_text, info):
                     f"昵称新增: {', '.join(a for a in merged if a not in local)}"
                 )
             break
-
-    # 灵基：追加本地没有的形态名；既有条目（含立绘取值）不动
-    spirit_index = None
-    last_entry = None
-    for index, line in enumerate(lines):
-        if line.strip() == "灵基:":
-            spirit_index = index
-        elif spirit_index is not None and entry_name(line):
-            last_entry = index
-        elif spirit_index is not None and last_entry is not None and line.strip() == "":
-            break
-    if last_entry is not None:
-        local_names = [
-            entry_name(lines[i]) for i in range(spirit_index + 1, last_entry + 1)
-        ]
-        local_names = [n for n in local_names if n]
-        appended = []
-        for stage in info["stages"]:
-            name = stage["名称"].strip()
-            if name not in local_names:
-                lines.insert(last_entry + 1, f"  - {{ 名称: {name}, 立绘: null }}")
-                last_entry += 1
-                local_names.append(name)
-                appended.append(name)
-        for label, extra_name in info["extras"]:
-            name = extra_name.strip()
-            if name not in local_names:
-                lines.insert(
-                    last_entry + 1,
-                    f"  - {{ 名称: {name}, 立绘: null }}   # 灵衣/变体：{label}",
-                )
-                last_entry += 1
-                local_names.append(name)
-                appended.append(f"{name}（灵衣/变体：{label}）")
-        if appended:
-            changes.append(f"灵基新增: {', '.join(appended)}")
 
     def refresh_comment(prefix, line, names):
         # 保留取值，仅把 # 注释刷新为 wiki 最新名称；无变化则返回 None
@@ -405,7 +316,8 @@ def _stem_remainder(stem, base):
 
 
 def run_check():
-    # 体检：档案立绘登记 ↔ 角色池文件 双向对账（引用缺失 / 孤儿截图 / 头像配对）
+    # 体检：角色池目录对账（命名 / 孤儿截图 / 头像配对）；立绘由目录扫描解析，
+    # 档案不再登记，存在即有效
     sys.path.insert(0, str(REPO_ROOT / "src"))
     from auto_chaldea.core.servants import load_servants
     from auto_chaldea.utils.paths import TEMPLATE_DIR
@@ -422,27 +334,6 @@ def run_check():
         disk = (
             {p.stem for p in directory.glob("*.png")} if directory.is_dir() else set()
         )
-
-        # 档案 → 文件：登记值映射成 stem，null 按灵基序号自动登记
-        referenced = set()
-        registered = 0
-        for index, form in enumerate(servant.forms, start=1):
-            values = form["立绘"]
-            if values is None:
-                if f"portrait{index}" in disk:
-                    referenced.add(f"portrait{index}")
-                    registered += 1
-                continue
-            registered += 1
-            for value in values:
-                text = str(value).strip()
-                stem = f"portrait{text}" if text.isdigit() else f"portrait_{text}"
-                referenced.add(stem)
-                if stem not in disk:
-                    problems.append(
-                        f"{servant.name} 灵基{index}（{form['名称']}）："
-                        f"立绘 {text!r} → {stem}.png 不存在"
-                    )
 
         # 宝具卡面按角色归档：角色池/<角色名>/宝具/<宝具名>.png，模板值即文件名
         np_directory = directory / "宝具"
@@ -472,15 +363,13 @@ def run_check():
                         f"（强化改名请并列列表）"
                     )
 
-        # 文件 → 档案：未被引用的截图 = 命名或归属有误
-        # （立绘按前缀自动登记，垃圾文件这里兜底暴露；头像没有档案字段，
-        #   由下面的配对检查负责；宝具在 宝具/ 子目录单独对账）
+        # 立绘/头像按前缀纯目录对账：非 portrait*/avatar* 命名的文件 = 归属或命名有误
+        # （宝具在 宝具/ 子目录单独对账；垃圾文件这里兜底暴露）
         for stem in sorted(disk):
-            if stem.startswith("avatar"):
-                continue
-            if stem not in referenced:
+            if not stem.startswith(("portrait", "avatar")):
                 problems.append(
-                    f"{servant.name}: {stem}.png 未被档案引用（命名或归属有误）"
+                    f"{servant.name}: {stem}.png 未按 portrait*/avatar* 命名"
+                    f"（归属或命名有误）"
                 )
 
         # 头像与立绘按余部（阶段号/形态名）配对；头像可选，缺失只进待补
@@ -516,12 +405,6 @@ def run_check():
             # 头像与立绘严格一一对应：avatarN ↔ portraitN，avatar_形态名 ↔ portrait_形态名
             if remainder not in portraits:
                 problems.append(f"{servant.name}: {stem}.png 没有对应的立绘")
-
-        missing = len(servant.forms) - registered
-        if missing:
-            todos.append(
-                f"{servant.name}: 立绘 {registered}/{len(servant.forms)} 已登记"
-            )
 
     for problem in problems:
         print(f"  ✗ {problem}")
@@ -580,14 +463,13 @@ def main():
 
     print()
     print(f"名称={info['name']}  职介={info['class']}  昵称={info['aliases'] or '无'}")
-    print(f"灵基形态 {len(info['stages'])} 个 + 灵衣/变体 {len(info['extras'])} 个")
     if mode == "更新":
-        print("合并更新完成：手工取值（立绘/技能/宝具）未改动")
+        print("合并更新完成：手工取值（技能/宝具）未改动")
     else:
-        print("待人工登记：立绘 / 技能图标 / 宝具模板（骨架中均为 null）")
+        print("待人工登记：技能图标 / 宝具模板（骨架中均为 null）")
         print(
             "立绘约定：截图放 角色池/<名称>/portrait<N>.png（灵衣为 portrait_<形态名>.png，"
-            "头像为 avatar*.png），立绘留 null 即自动登记"
+            "头像为 avatar*.png），截好即自动生效，档案不登记立绘"
         )
         print(
             "宝具约定：卡面放 角色池/<名称>/宝具/<宝具名>.png，"

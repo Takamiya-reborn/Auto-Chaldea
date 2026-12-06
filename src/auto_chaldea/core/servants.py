@@ -58,7 +58,7 @@ def _portrait_names(value, context):
 
 
 class Servant:
-    # 单份档案：字段校验 + 技能组归一化（单技能组档案的组键固定为 None）
+    # 单份档案：字段校验（立绘/头像/宝具由目录扫描解析，档案不再登记灵基形态）
     def __init__(self, data, path):
         self.path = path
         self.name = str(data.get("名称") or "").strip()
@@ -75,57 +75,25 @@ class Servant:
             aliases = [aliases]
         self.aliases = [str(alias).strip() for alias in aliases if str(alias).strip()]
 
-        forms = data.get("灵基")
-        if not isinstance(forms, list) or not forms:
-            raise ValueError(f"{path}: 灵基 须为非空列表")
-        self.forms = []
-        for index, form in enumerate(forms, start=1):
-            if not isinstance(form, dict) or not str(form.get("名称") or "").strip():
-                raise ValueError(f"{path}: 灵基第{index}条缺少 名称")
-            self.forms.append(
-                {
-                    "名称": str(form["名称"]).strip(),
-                    "立绘": _portrait_names(
-                        form.get("立绘"), f"{path} 灵基第{index}条 立绘"
-                    ),
-                    "技能组": form.get("技能组"),
-                }
-            )
-
         self.skills = self._load_skills(data.get("技能"))
         self.np_templates = _portrait_names(
             data.get("宝具", {}).get("模板"), f"{path} 宝具 模板"
         )
 
-        # 分组技能时，每条灵基必须声明有效的 技能组；单技能组档案忽略该字段
-        if None not in self.skills:
-            for index, form in enumerate(self.forms, start=1):
-                if form["技能组"] not in self.skills:
-                    raise ValueError(
-                        f"{path}: 灵基第{index}条的 技能组 {form['技能组']!r} 不存在，"
-                        f"可用技能组：{list(self.skills)}"
-                    )
-
     def _load_skills(self, value):
+        # 技能：扁平映射 1/2/3 → 图标；不同灵基/强化变体用 [] 并列，不分技能组
         if not isinstance(value, dict) or not value:
             raise ValueError(f"{self.path}: 技能 须为非空映射")
-        # 顶层键全是 1/2/3 → 单技能组；否则键为技能组名
-        groups = (
-            {None: value} if {str(key) for key in value} <= set(SKILL_SLOTS) else value
-        )
-        parsed = {}
-        for group, slots in groups.items():
-            if not isinstance(slots, dict):
-                raise ValueError(f"{self.path}: 技能组 {group!r} 须为映射")
-            slots_parsed = {}
-            for slot, icon in slots.items():
-                if str(slot) not in SKILL_SLOTS:
-                    raise ValueError(f"{self.path}: 技能序号须为 1/2/3，got {slot!r}")
-                slots_parsed[str(slot)] = _icon_templates(
-                    icon, f"{self.path} 技能{slot}"
-                )
-            parsed[group if group is None else str(group)] = slots_parsed
-        return parsed
+        unknown = [key for key in value if str(key) not in SKILL_SLOTS]
+        if unknown:
+            raise ValueError(
+                f"{self.path}: 技能 须为 {{1/2/3: 技能池序号或序号列表}}，"
+                f"非法键 {unknown!r}（不同灵基/强化变体用 [] 并列，不分技能组）"
+            )
+        return {
+            str(slot): _icon_templates(icon, f"{self.path} 技能{slot}")
+            for slot, icon in value.items()
+        }
 
     def keys(self):
         return [self.name, *self.aliases]
@@ -176,17 +144,12 @@ def load_servants(force=False):
 
 
 def resolve_skill(ref):
-    # "名字/技能号" 或 "名字/技能组/技能号" →
-    # {"templates": [...], "label": 原文, "servant": 角色名}
+    # "名字/技能号" → {"templates": [...], "label": 原文, "servant": 角色名}
     db = load_servants()
     parts = [part.strip() for part in str(ref).split("/")]
-    if len(parts) == 2:
-        name, slot = parts
-        group_name = None
-    elif len(parts) == 3:
-        name, group_name, slot = parts
-    else:
-        raise ValueError(f"skill 引用 {ref!r} 须为 名字/技能号 或 名字/技能组/技能号")
+    if len(parts) != 2:
+        raise ValueError(f"skill 引用 {ref!r} 须为 名字/技能号")
+    name, slot = parts
     if slot not in SKILL_SLOTS:
         raise ValueError(f"skill 引用 {ref!r} 的技能号须为 1/2/3，got {slot!r}")
     servant = db.resolve(name)
@@ -194,31 +157,7 @@ def resolve_skill(ref):
         raise ValueError(
             f"skill 引用 {ref!r}：未登记的角色 {name!r}，已登记：{db.registered_keys()}"
         )
-    if None in servant.skills:
-        if group_name is not None:
-            raise ValueError(
-                f"skill 引用 {ref!r}：{servant.name} 是单技能组档案，不需要写技能组"
-            )
-        group = servant.skills[None]
-    else:
-        group_names = list(servant.skills)
-        if group_name is None:
-            # 多技能组省略组名：仅当各组该技能的图标完全一致时才允许（组切换不影响引用）
-            candidates = [servant.skills[group][slot] for group in group_names]
-            if any(candidate != candidates[0] for candidate in candidates[1:]):
-                raise ValueError(
-                    f"skill 引用 {ref!r}：{servant.name} 有多个技能组 {group_names} "
-                    f"且技能{slot}图标不同，请写 名字/技能组/技能号 消歧"
-                )
-            group = servant.skills[group_names[0]]
-        elif group_name not in servant.skills:
-            raise ValueError(
-                f"skill 引用 {ref!r}：{servant.name} 没有技能组 {group_name!r}，"
-                f"可用：{group_names}"
-            )
-        else:
-            group = servant.skills[group_name]
-    templates = group[slot]
+    templates = servant.skills.get(slot)
     if not templates:
         raise ValueError(
             f"skill 引用 {ref!r}：{servant.name} 的技能{slot}图标未登记"
