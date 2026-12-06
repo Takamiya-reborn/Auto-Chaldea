@@ -54,6 +54,8 @@ QtObject {
     readonly property color diamondPlate: "#d4d9db"
     readonly property color diamondPlateBorder: "#d7b08b"
     readonly property color pillGold: "#dac254"
+    // 胶囊按钮统一宽高比（参考游戏菜单按钮 162×53，试 2.5:1）
+    readonly property real pillRatio: 2.5
     readonly property color guide: "#4d647f"
 
     // 主画布横向渐变的 11 个停靠点（DialogFrame 上的浅色遮罩等用）

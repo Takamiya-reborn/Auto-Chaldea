@@ -3,7 +3,8 @@ import QtQuick.Controls
 import "components"
 
 // 启动时的设备连接窗口，由 Python 侧先于 main.qml 加载；
-// 连接成功后隐藏，设备断开时重新显示
+// 连接成功后隐藏，设备断开时重新显示。
+// 视觉：全奶油胶囊家族，下拉行与按钮行同宽等高、边缘对齐
 Window {
     id: connectWindow
 
@@ -14,8 +15,8 @@ Window {
     readonly property bool connecting: App.connectState === "connecting"
 
     visible: App.connectState !== "ok"
-    width: 380
-    height: contentColumn.implicitHeight + 32 + 28
+    width: 360
+    height: contentColumn.implicitHeight + 30 + 26
     minimumWidth: width
     maximumWidth: width
     title: "连接设备 - Auto-Chaldea"
@@ -47,23 +48,23 @@ Window {
     Column {
         id: contentColumn
 
-        x: 32
-        y: 32
-        width: parent.width - 64
-        spacing: 12
+        x: 28
+        y: 28
+        width: parent.width - 56
+        spacing: 14
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Icons.device
             font.family: Icons.family
-            font.pixelSize: 44
+            font.pixelSize: 42
             color: Theme.accent
         }
 
         OutlinedText {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Auto-Chaldea"
-            font.pixelSize: 18
+            font.pixelSize: 20
             font.weight: Font.ExtraBold
         }
 
@@ -71,18 +72,18 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "检测模拟器并连接设备"
             font.pixelSize: Theme.headerPx
+            color: "#d9e6ef"
         }
 
-        // 设备下拉（候选 = 扫描到的模拟器），旁边刷新按钮重扫
+        // 设备下拉（候选 = 扫描到的模拟器）+ 等高方形刷新钮
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width
-            spacing: 14
+            spacing: 12
 
             ComboBox {
                 id: portBox
 
-                width: parent.width - 60
+                width: parent.width - refreshButton.width - parent.spacing
                 height: 46
                 enabled: !connectWindow.connecting
                 model: App.deviceList
@@ -195,25 +196,26 @@ Window {
                 }
             }
 
-            // 手动刷新按钮，与下方按钮同规格
             PillButton {
-                glyph: Icons.refresh
-                glyphPixelSize: 14
+                id: refreshButton
+
+                // 方形图标钮：与下拉框等高对齐
                 implicitWidth: 46
                 implicitHeight: 46
+                glyph: Icons.refresh
+                glyphPixelSize: 14
                 enabled: !connectWindow.connecting
                 onClicked: App.refreshDevices()
             }
         }
 
-        // 状态行：圆点 + 文案（连接中 / 失败信息 / 校验错误 / 断开提示）
+        // 状态行：圆点 + 文案（失败信息 / 校验错误 / 断开提示），连接中不显示
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 6
 
             Rectangle {
-                visible: statusText.text !== "" && !connectWindow.connecting
-                    || connectWindow.connecting
+                visible: statusText.text !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 width: 8
                 height: 8
@@ -227,7 +229,7 @@ Window {
             OutlinedText {
                 id: statusText
 
-                text: connectWindow.connecting ? "连接中…"
+                text: connectWindow.connecting ? ""
                     : App.connectState === "failed" ? App.connectMessage
                     : connectWindow.errorMessage !== "" ? connectWindow.errorMessage
                     : connectWindow.notice
@@ -236,22 +238,20 @@ Window {
             }
         }
 
+        // 连接 / 退出一对等宽胶囊，边缘与上方下拉行对齐
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width
-            spacing: 14
+            spacing: 12
 
             PillButton {
-                text: connectWindow.connecting ? "连接中…" : "连接"
-                implicitWidth: (parent.width - 14) / 2
-                implicitHeight: 46
+                text: "连接"
+                implicitWidth: (parent.width - parent.spacing) / 2
                 enabled: !connectWindow.connecting
                 onClicked: connectWindow.tryConnect()
             }
             PillButton {
                 text: "退出"
-                implicitWidth: (parent.width - 14) / 2
-                implicitHeight: 46
+                implicitWidth: (parent.width - parent.spacing) / 2
                 onClicked: Qt.quit()
             }
         }

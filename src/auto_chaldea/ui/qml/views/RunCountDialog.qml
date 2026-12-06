@@ -91,8 +91,8 @@ Window {
             PillButton {
                 text: "−"
                 glyph: ""
-                implicitWidth: 46
-                implicitHeight: 46
+                // 同比例小一档（高度 26 → 宽约 80，与数字框同行放得下）
+                implicitHeight: 26
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: dialog.count > dialog.minCount
                 onClicked: dialog.count = dialog.clamp(dialog.count - 1)
@@ -127,8 +127,7 @@ Window {
             PillButton {
                 text: "+"
                 glyph: ""
-                implicitWidth: 46
-                implicitHeight: 46
+                implicitHeight: 26
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: dialog.count < dialog.maxCount
                 onClicked: dialog.count = dialog.clamp(dialog.count + 1)
@@ -147,9 +146,10 @@ Window {
                 PillButton {
                     required property int modelData
 
-                    text: modelData + " 轮"
+                    // 宽度平分行宽，高度按统一比例反推
                     implicitWidth: (parent.width - 30) / 4
-                    implicitHeight: 32
+                    implicitHeight: implicitWidth / Theme.pillRatio
+                    text: modelData + " 轮"
                     onClicked: dialog.count = modelData
                 }
             }
@@ -198,19 +198,14 @@ Window {
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width
             spacing: 14
 
             PillButton {
                 text: "开始执行"
-                implicitWidth: (parent.width - 14) / 2
-                implicitHeight: 38
                 onClicked: dialog.accept()
             }
             PillButton {
                 text: "取消"
-                implicitWidth: (parent.width - 14) / 2
-                implicitHeight: 38
                 onClicked: dialog.visible = false
             }
         }

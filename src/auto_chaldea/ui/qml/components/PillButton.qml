@@ -16,9 +16,11 @@ AbstractButton {
     font.pixelSize: Theme.fontPx
     font.weight: Font.DemiBold
 
-    // 视觉矩形四周各留 6px 给投影扩散
+    // 高度是唯一缩放档位：宽度按 Theme.pillRatio 定形，
+    // 内容过宽时兜底放宽（正常不应触发）
     implicitHeight: 46
-    implicitWidth: contentItem.implicitWidth + 40
+    implicitWidth: Math.max(implicitHeight * Theme.pillRatio,
+                            contentItem.implicitWidth + 40)
     scale: pressed ? 0.96 : 1.0
 
     Behavior on scale {
@@ -58,11 +60,14 @@ AbstractButton {
     }
 
     background: Item {
+        // 底板随高度整体缩放：46px 高时四周留白 6px、圆角 16px
+        readonly property int plateMargin: Math.max(3, Math.round(control.height * 0.13))
+
         Rectangle {
             id: bg
             anchors.fill: parent
-            anchors.margins: 6
-            radius: 16
+            anchors.margins: parent.plateMargin
+            radius: control.height * 0.35
             border.width: 2
             border.color:
                 !control.enabled ? "#4d5c6b"
