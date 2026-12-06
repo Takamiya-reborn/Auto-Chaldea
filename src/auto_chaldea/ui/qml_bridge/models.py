@@ -15,6 +15,8 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QImage
 
+from auto_chaldea.utils.paths import TASK_TEMPLATE_NAME
+
 _ROLE_BASE = int(Qt.UserRole) + 1
 
 
@@ -83,7 +85,10 @@ class TaskTreeModel(QAbstractItemModel):
                 node = _Node("dir", path.name, str(path), "", "", parent=parent_node)
                 parent_node.children.append(node)
                 self._fill(node, path)
-            elif path.suffix.lower() in (".yaml", ".yml"):
+            elif (
+                path.suffix.lower() in (".yaml", ".yml")
+                and path.name != TASK_TEMPLATE_NAME
+            ):
                 relpath = path.relative_to(self._root_dir).with_suffix("").as_posix()
                 node = _Node(
                     "task", path.stem, str(path), relpath, path.name, parent=parent_node

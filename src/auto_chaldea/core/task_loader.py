@@ -4,7 +4,7 @@ import yaml
 
 from auto_chaldea.core.flows import expand_flow
 from auto_chaldea.core.task_schema import reject_center
-from auto_chaldea.utils.paths import TASK_DIR
+from auto_chaldea.utils.paths import TASK_DIR, TASK_TEMPLATE_NAME
 
 
 def load_tasks(task_dir=None):
@@ -49,6 +49,8 @@ def load_task_file(task_path):
 def _iter_task_files(base_dir):
     yaml_files = sorted([*base_dir.rglob("*.yaml"), *base_dir.rglob("*.yml")])
     for yaml_path in yaml_files:
+        if yaml_path.name == TASK_TEMPLATE_NAME:
+            continue
         task = load_task_file(yaml_path)
         if task is not None:
             yield yaml_path.relative_to(base_dir).with_suffix("").as_posix(), task
