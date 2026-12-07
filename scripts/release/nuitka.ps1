@@ -1,7 +1,8 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot ".."))
+# 脚本在 scripts/release/ 下，向上两级才是仓库根
+$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\.."))
 Set-Location $projectRoot
 
 # 清理占用打包输出目录的残留进程（如上次打包产物拉起的 adb.exe），避免 Nuitka 覆盖文件时报 WinError 32

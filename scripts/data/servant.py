@@ -1,4 +1,4 @@
-# 从 Mooncell 生成从者档案骨架：python scripts/servant.py <Mooncell页面名>
+# 从 Mooncell 生成从者档案骨架：python scripts/data/servant.py <Mooncell页面名>
 # 参数即 https://fgo.wiki/w/<参数> 的页面名（支持重定向页，如 杀狐 → 光之高扬斯卡娅）。
 # 名称按 wiki 页面名取：页面标题带括号后缀时（同名不同职介，如 幼体／提亚马特(Archer)）
 # 含后缀，避免与本体档案的名称/昵称键冲突。
@@ -7,11 +7,11 @@
 # 删 HTML 注释/标签，[[链接]] 取显示文本（如 山鲁佐德/志度内的卡面名带标记）
 # 人工字段：图标/模板 映射（骨架里全部 null，生成后按提示补截图归属）
 #
-#   python scripts/servant.py 光之高扬斯卡娅            # 生成档案
-#   python scripts/servant.py 杀狐 --print              # 只打印不落盘
-#   python scripts/servant.py 摩根                      # 档案已存在时合并更新（见下）
-#   python scripts/servant.py 摩根 --force              # 覆盖重建（丢手工编辑，慎用）
-#   python scripts/servant.py check                     # 模板体检（孤儿截图/头像配对）
+#   python scripts/data/servant.py 光之高扬斯卡娅            # 生成档案
+#   python scripts/data/servant.py 杀狐 --print              # 只打印不落盘
+#   python scripts/data/servant.py 摩根                      # 档案已存在时合并更新（见下）
+#   python scripts/data/servant.py 摩根 --force              # 覆盖重建（丢手工编辑，慎用）
+#   python scripts/data/servant.py check                     # 模板体检（孤儿截图/头像配对）
 #
 # 已有档案时的合并更新规则（游戏版本更新后重跑同一页面即可）：
 #   昵称：本地与 wiki 取并集，本地已有的顺序不变
@@ -170,7 +170,7 @@ def parse_servant(title, text):
 
 def build_yaml(info):
     lines = [
-        f"# 从者档案：{info['name']}（由 scripts/servant.py 生成，截图归属待人工登记）",
+        "# 由 scripts/data/servant.py 生成",
         "",
         f"名称: {info['name']}",
     ]

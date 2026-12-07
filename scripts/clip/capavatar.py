@@ -1,10 +1,14 @@
 import argparse
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+# scap 在 scripts/ 下，clip/ 里的脚本直接跑 import 不到，补上父目录
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scap import find_single_tcp_device, parse_port
 
 # 编成/更替界面六个从者头像的固定裁剪框（左上角坐标），1280x720

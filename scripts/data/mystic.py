@@ -1,13 +1,13 @@
-# 从 Mooncell「御主装备」页面生成礼装档案骨架：python scripts/mystic.py <礼装名>
+# 从 Mooncell「御主装备」页面生成礼装档案骨架：python scripts/data/mystic.py <礼装名>
 # Mooncell 没有独立礼装页面，全部礼装集中在一页（魔术礼装 重定向到 御主装备），
 # 每个礼装一个 {{魔术礼装|中文名称=...}} 块。自动字段：名称/简介；
 # 人工字段：昵称（wiki 无此字段，任务 mystic 字段支持按昵称引用）、
 # 模板（截图归属，礼装池/<图片名>.png，骨架在同名图片已存在时预填，否则 null 待截图）。
 #
-#   python scripts/mystic.py 决战用迦勒底制服        # 生成档案
-#   python scripts/mystic.py 决战用迦勒底制服 --print # 只打印不落盘
-#   python scripts/mystic.py 决战用迦勒底制服 --force # 覆盖重建（丢手工编辑）
-#   python scripts/mystic.py check                   # 档案 ↔ 礼装池 对账
+#   python scripts/data/mystic.py 决战用迦勒底制服        # 生成档案
+#   python scripts/data/mystic.py 决战用迦勒底制服 --print # 只打印不落盘
+#   python scripts/data/mystic.py 决战用迦勒底制服 --force # 覆盖重建（丢手工编辑）
+#   python scripts/data/mystic.py check                   # 档案 ↔ 礼装池 对账
 #
 # 已有档案时的合并更新规则（同 servant.py）：简介刷新为 wiki 最新，
 # 昵称 / 模板为人工字段一律不动

@@ -1,8 +1,9 @@
-# Mirror data/ into build/main.dist/data/ without a full rebuild.
-# Usage:  .\scripts\sync.ps1 [-Check]
+﻿# Mirror data/ into build/main.dist/data/ without a full rebuild.
+# Usage:  .\scripts\release\sync.ps1 [-Check]
 param([switch]$Check)
 
-$root = Split-Path -Parent $PSScriptRoot
+# 脚本在 scripts/release/ 下，向上两级才是仓库根
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $src = Join-Path $root 'data'
 $dst = Join-Path $root 'build\main.dist\data'
 
