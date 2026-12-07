@@ -2,6 +2,8 @@ task_name: # 此处添加名字
 prerequisite: # 此处添加描述
 troop: # 此处添加队伍顺序
 type: flow
+mystic: # 可选：御主礼装检查，填礼装名或昵称（档案 data/mystics/，模板 礼装池/<名称>.png）；不符则终止并提示手动更换
+support: # 可选（预留）：指定助战从者，暂未实现，填写不报错
 turns:
   1:
     skills:

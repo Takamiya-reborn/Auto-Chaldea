@@ -3,7 +3,7 @@
 
 import re
 
-from auto_chaldea.core import servants
+from auto_chaldea.core import mystics, servants
 
 FLOW_STANDARD_FARM = "标准周回"
 
@@ -16,6 +16,11 @@ _T_CONTINUOUS = "基本/连续出击"
 _T_SILVER_APPLE = "基本/银苹果"
 _T_GOLD_APPLE = "基本/金苹果"
 _T_CONFIRM = "基本/决定"
+# mystic 检查链：选助战与开始任务之间的礼装核对节点 + 不符时的无条件兜底节点
+_T_MYSTIC_CHECK = "检查礼装"
+_T_MYSTIC_MISMATCH = "礼装不符"
+# 礼装槽位识别分区：助战选择画面左下角，实测偏了再调
+_MYSTIC_SLOT_REGION = "左下"
 # 苹果点击节点的最大平均色差：模板匹配分不开灰化图标（相关系数归一化了
 # 亮度对比度），改用逐像素色差；实测值偏了看 [recognizer] 日志微调
 _SILVER_APPLE_MAX_COLOR_DIFF = 15.0
@@ -50,6 +55,52 @@ def expand_flow(task):
 # ---- 标准周回 ----
 
 
+# support 为预留字段（助战指定方案未定）：接受不报错，无任何行为
+def _check_reserved_support(task):
+    if task.get("support") is not None:
+        print(
+            "[flow] 'support' is reserved for future support-servant selection; ignored"
+        )
+
+
+# mystic → 礼装名：单个字符串（礼装只能指定一个），名称/昵称经礼装档案
+# 解析（data/mystics/，只查档案不扫模板目录），未登记/模板 null 加载即报错；
+# 缺省返回 None 表示不检查
+def _resolve_mystic(task):
+    value = task.get("mystic")
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"'mystic' must be a single mystic code name "
+            f"(registered in data/mystics/), got: {value!r}"
+        )
+    return mystics.resolve_mystic(value)["name"]
+
+
+# mystic 检查链节点：检查礼装只识别不点击（点它会打开礼装选择窗）；礼装
+# 不符为无条件兜底节点，礼装错误的第一帧即经 end_reason 提前收束，worker
+# 回退剩余轮数并提示手动更换。每轮选助战后都检查——连续出击继承礼装，
+# 正确时只是一帧匹配
+def _mystic_node_map(mystic):
+    if mystic is None:
+        return {}
+    return {
+        _T_MYSTIC_CHECK: {
+            "template": f"礼装池/{mystic}",
+            "region": _MYSTIC_SLOT_REGION,
+            "action": "none",
+            "next": ["开始任务"],
+            "_phase": "准备",
+        },
+        _T_MYSTIC_MISMATCH: {
+            "action": "none",
+            "end_reason": f"礼装不符：请手动更换为「{mystic}」后重试",
+            "_phase": "准备",
+        },
+    }
+
+
 def _build_standard_farm(task):
     turn_map = task.get("turns")
     if not isinstance(turn_map, dict) or not turn_map:
@@ -66,6 +117,8 @@ def _build_standard_farm(task):
         )
     # troop 决定技能栏分区，否则共享技能图标会跨从者误命中
     troop = servants.resolve_troop(task.get("troop"))
+    _check_reserved_support(task)
+    mystic = _resolve_mystic(task)
 
     # 连刷次数与苹果策略都由共享状态仓驱动，UI 开始执行时写入：
     # remaining = 尚未开始的轮数；use_apples / no_apples 互斥的会话级开关
@@ -73,7 +126,9 @@ def _build_standard_farm(task):
         "选助战": {
             "template": "助战池/选助战",
             "region": "右",
-            "next": ["开始任务"],
+            # 指定礼装时经检查链过渡，开始任务不能同列——礼装不符时它
+            # 会照常命中点击，绕过检查
+            "next": ([_T_MYSTIC_CHECK, _T_MYSTIC_MISMATCH] if mystic else ["开始任务"]),
             # 周回外壳节点标记：无子步骤，执行进度落在「准备」锚点行
             "_phase": "准备",
         },
@@ -84,6 +139,7 @@ def _build_standard_farm(task):
             "next": [_battle_node(1), *_apple_nodes()],
             "_phase": "准备",
         },
+        **_mystic_node_map(mystic),
     }
     # swaps：换人/离场推断的换入槽位（归一化名 → 槽位），跨回合持续；
     # 声明之后的裸引用自动用换入槽位分区，无需手写 N号位 前缀
@@ -290,7 +346,7 @@ def _battle_steps(battle, troop, swaps=None):
                         # 裸宝具名定位不了文件，未登记角色直接报错
                         raise ValueError(
                             f"np 引用 {name!r}：{ref!r} 不是已登记角色，"
-                            f"请先用 scripts/servant.py 建档案并登记宝具模板"
+                            f"请先用 scripts/data/servant.py 建档案并登记宝具模板"
                         )
                     templates.extend(resolved)
                     resolved_zone = _np_zone(ref, position, troop, name, swaps)

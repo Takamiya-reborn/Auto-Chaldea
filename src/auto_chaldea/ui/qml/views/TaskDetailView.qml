@@ -68,11 +68,31 @@ Item {
             wrapMode: Text.WordWrap
         }
 
+        OutlinedText {
+            id: mysticLabel
+            visible: App.taskMystic !== ""
+            text: App.taskMystic
+            font.pixelSize: Theme.fontPx
+            width: parent.width
+            wrapMode: Text.WordWrap
+        }
+
+        OutlinedText {
+            id: supportLabel
+            visible: App.taskSupport !== ""
+            text: App.taskSupport
+            font.pixelSize: Theme.fontPx
+            width: parent.width
+            wrapMode: Text.WordWrap
+        }
+
         StepTable {
             width: parent.width
             height: parent.height - titleLabel.height
                     - (descLabel.visible ? descLabel.height : 0)
                     - (troopLabel.visible ? troopLabel.height : 0)
+                    - (mysticLabel.visible ? mysticLabel.height : 0)
+                    - (supportLabel.visible ? supportLabel.height : 0)
                     - actionBar.height - 4 * 12
         }
 

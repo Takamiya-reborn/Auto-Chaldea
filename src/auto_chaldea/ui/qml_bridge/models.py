@@ -46,7 +46,7 @@ class _Node:
         self.parent = parent
 
 
-# ---- 任务树：data/task 下的目录与 YAML 文件 ----
+# ---- 任务树：data/quests 下的目录与 YAML 文件 ----
 
 
 class TaskTreeModel(QAbstractItemModel):

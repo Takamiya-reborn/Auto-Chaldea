@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVANT_DIR = REPO_ROOT / "data" / "servants"
 TEMPLATE_DIR = REPO_ROOT / "assets" / "template"
 WIKI_BASE = "https://fgo.wiki/"

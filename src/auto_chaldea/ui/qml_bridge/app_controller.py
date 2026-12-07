@@ -40,6 +40,19 @@ def _reveal_file(path):
         _open_directory(path.parent)
 
 
+# support 字段 → 详情页文本：字符串或字符串列表，空值/非法类型返回空串隐藏
+def _format_support(value):
+    if isinstance(value, str) and value.strip():
+        return f"助战：{value.strip()}"
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(item, str) and item.strip() for item in value)
+    ):
+        return "助战：" + " · ".join(item.strip() for item in value)
+    return ""
+
+
 class AppController(QObject):
     # 设备断开（监控发现 / 执行中发现 / 手动确认）：QML 重开连接对话框
     deviceDisconnected = Signal()
@@ -63,6 +76,8 @@ class AppController(QObject):
     taskTitleChanged = Signal()
     taskDescChanged = Signal()
     taskTroopChanged = Signal()
+    taskMysticChanged = Signal()
+    taskSupportChanged = Signal()
     runningChanged = Signal()
     pausedChanged = Signal()
     runningRowChanged = Signal()
@@ -113,6 +128,8 @@ class AppController(QObject):
         self._task_title = ""
         self._task_desc = ""
         self._task_troop = ""
+        self._task_mystic = ""
+        self._task_support = ""
 
         self._running = False
         self._paused = False
@@ -201,6 +218,14 @@ class AppController(QObject):
     @Property(str, notify=taskTroopChanged)
     def taskTroop(self):
         return self._task_troop
+
+    @Property(str, notify=taskMysticChanged)
+    def taskMystic(self):
+        return self._task_mystic
+
+    @Property(str, notify=taskSupportChanged)
+    def taskSupport(self):
+        return self._task_support
 
     @Property(bool, notify=runningChanged)
     def running(self):
@@ -296,6 +321,8 @@ class AppController(QObject):
             self._row_count = 0
             self._selected_task_path = ""
             self._task_troop = ""
+            self._task_mystic = ""
+            self._task_support = ""
             self.selectedTaskPathChanged.emit()
             self._set_task_selected(False)
             return
@@ -326,6 +353,16 @@ class AppController(QObject):
             )
         else:
             self._task_troop = ""
+
+        # 礼装 / 助战：任务级可选项，指定才显示；flow 展开保留键值，
+        # 手写 nodes 任务写了也能显示
+        mystic = task.get("mystic")
+        self._task_mystic = (
+            f"礼装：{mystic.strip()}"
+            if isinstance(mystic, str) and mystic.strip()
+            else ""
+        )
+        self._task_support = _format_support(task.get("support"))
 
         self._selected_task_path = str(Path(path))
         self.selectedTaskPathChanged.emit()
@@ -748,6 +785,8 @@ class AppController(QObject):
         self.taskTitleChanged.emit()
         self.taskDescChanged.emit()
         self.taskTroopChanged.emit()
+        self.taskMysticChanged.emit()
+        self.taskSupportChanged.emit()
 
 
 __all__ = ["AppController"]

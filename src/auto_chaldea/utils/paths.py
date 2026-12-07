@@ -15,7 +15,8 @@ QML_CONNECT = QML_DIR / "connect_window.qml"
 QML_MAIN = QML_DIR / "main.qml"
 DATA_DIR = REPO_ROOT / "data"
 SERVANT_DIR = DATA_DIR / "servants"
-TASK_DIR = DATA_DIR / "task"
+MYSTIC_DIR = DATA_DIR / "mystics"
+TASK_DIR = DATA_DIR / "quests"
 # 流程写法参考样例，不作为任务参与扫描
 TASK_TEMPLATE_NAME = "flow-template.yaml"
 
@@ -25,6 +26,7 @@ __all__ = [
     "ASSETS_DIR",
     "AUTO_CHALDEA_DIR",
     "DATA_DIR",
+    "MYSTIC_DIR",
     "QML_CONNECT",
     "QML_DIR",
     "QML_MAIN",
