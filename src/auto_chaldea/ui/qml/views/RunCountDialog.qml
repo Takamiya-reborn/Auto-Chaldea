@@ -27,7 +27,7 @@ Window {
 
     visible: false
     modality: Qt.ApplicationModal
-    width: 360
+    width: 400
     height: contentColumn.implicitHeight + 30 + 26
     minimumWidth: width
     maximumWidth: width
@@ -77,22 +77,15 @@ Window {
             font.weight: Font.ExtraBold
         }
 
-        OutlinedText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "选择任务连续执行的轮数"
-            font.pixelSize: Theme.headerPx
-        }
-
         // 步进行：− / 数字 / +
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 16
 
-            PillButton {
+            // 游戏同款三角步进键：红减左指 / 蓝加右指
+            ArrowButton {
+                direction: "left"
                 text: "−"
-                glyph: ""
-                // 同比例小一档（高度 26 → 宽约 80，与数字框同行放得下）
-                implicitHeight: 26
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: dialog.count > dialog.minCount
                 onClicked: dialog.count = dialog.clamp(dialog.count - 1)
@@ -124,21 +117,20 @@ Window {
                 onEditingFinished: dialog.count = dialog.clamp(Number(text) || dialog.count)
             }
 
-            PillButton {
+            ArrowButton {
+                direction: "right"
                 text: "+"
-                glyph: ""
-                implicitHeight: 26
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: dialog.count < dialog.maxCount
                 onClicked: dialog.count = dialog.clamp(dialog.count + 1)
             }
         }
 
-        // 常用轮数快捷键
+        // 常用轮数快捷键（游戏实测：按钮:间距 ≈ 75:21，此处按内容宽 336 收敛为 72:16）
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width
-            spacing: 10
+            spacing: 16
 
             Repeater {
                 model: [1, 3, 5, 10]
@@ -146,9 +138,9 @@ Window {
                 PillButton {
                     required property int modelData
 
-                    // 宽度平分行宽，高度按统一比例反推
-                    implicitWidth: (parent.width - 30) / 4
-                    implicitHeight: implicitWidth / Theme.pillRatio
+                    // 宽度平分行宽，高度固定 32（比全局胶囊比例更高，视觉更饱满）
+                    implicitWidth: (parent.width - 48) / 4
+                    implicitHeight: 32
                     text: modelData + " 轮"
                     onClicked: dialog.count = modelData
                 }
