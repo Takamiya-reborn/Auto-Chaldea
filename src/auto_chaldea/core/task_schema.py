@@ -21,6 +21,12 @@ REGION_ALIASES = {
         DEFAULT_SCREEN_WIDTH // 2,
         DEFAULT_SCREEN_HEIGHT,
     ),
+    "右下": (
+        DEFAULT_SCREEN_WIDTH // 2,
+        DEFAULT_SCREEN_HEIGHT // 2,
+        DEFAULT_SCREEN_WIDTH,
+        DEFAULT_SCREEN_HEIGHT,
+    ),
     # 从者技能栏分区
     "1号位": (40, 480, 320, 720),
     "2号位": (330, 480, 620, 720),
@@ -39,12 +45,6 @@ REGION_ALIASES = {
     "4号头像": None,
     "5号头像": None,
     "6号头像": None,
-    "右下": (
-        DEFAULT_SCREEN_WIDTH // 2,
-        DEFAULT_SCREEN_HEIGHT // 2,
-        DEFAULT_SCREEN_WIDTH,
-        DEFAULT_SCREEN_HEIGHT,
-    ),
 }
 
 

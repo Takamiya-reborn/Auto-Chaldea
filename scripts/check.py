@@ -55,8 +55,20 @@ def capture_screen(adb_path, device):
 
 
 def load_image(path):
+    # 与 recognizer._load_template 同口径：4 通道 PNG 拆出 alpha 作掩码
     data = np.fromfile(path, dtype=np.uint8)
-    return cv2.imdecode(data, cv2.IMREAD_COLOR)
+    raw = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    if raw is None:
+        return None, None
+    if raw.ndim == 2:
+        return cv2.cvtColor(raw, cv2.COLOR_GRAY2BGR), None
+    if raw.shape[2] == 4:
+        alpha = raw[:, :, 3]
+        # 与 recognizer._load_template 同口径：全不透明 alpha 不是掩码
+        if (alpha < 255).any():
+            return raw[:, :, :3], alpha
+        return raw[:, :, :3], None
+    return raw, None
 
 
 def main():
@@ -79,17 +91,33 @@ def main():
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         parser.error(str(error))
 
-    template = load_image(template_path)
+    template, alpha = load_image(template_path)
     if template is None:
         parser.error(f"无法读取模板图像：{template_path}")
     if template.shape[0] > screen.shape[0] or template.shape[1] > screen.shape[1]:
         parser.error("模板图像尺寸大于设备屏幕")
 
-    match = cv2.matchTemplate(screen, template, cv2.TM_CCOEFF_NORMED)
+    if alpha is None:
+        match = cv2.matchTemplate(screen, template, cv2.TM_CCOEFF_NORMED)
+        match = np.nan_to_num(match, nan=0.0, posinf=0.0, neginf=0.0)
+    else:
+        mask = cv2.merge([alpha] * 3).astype(np.float32) / 255.0
+        match = cv2.matchTemplate(screen, template, cv2.TM_CCORR_NORMED, mask=mask)
+        match = np.nan_to_num(match, nan=0.0, posinf=0.0, neginf=0.0)
     _, confidence, _, location = cv2.minMaxLoc(match)
+
+    # 命中处的实测色差：掩码只算 alpha>0 像素，供实机校准 max_color_diff
+    left, top = location
+    region = screen[top : top + template.shape[0], left : left + template.shape[1]]
+    diff = cv2.absdiff(region, template)
+    if alpha is not None:
+        diff = diff[alpha > 0]
+    color_diff = float(diff.mean())
+
     print(f"设备：{device}")
     print(f"模板：{template_path}")
     print(f"匹配度：{confidence:.6f}  位置=({location[0]}, {location[1]})")
+    print(f"色差：{color_diff:.1f}")
     return 0
 
 

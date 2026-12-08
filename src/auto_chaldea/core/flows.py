@@ -17,11 +17,17 @@ _T_CONTINUOUS = "基本/连续出击"
 _T_SILVER_APPLE = "基本/银苹果"
 _T_GOLD_APPLE = "基本/金苹果"
 _T_CONFIRM = "基本/决定"
+_T_SKIP = "基本/跳过"
+_T_YES = "基本/是"
+# 跳过节点的最大平均色差：白字掩码模板走 CCORR（无均值减除，平坦亮区
+# 置信度虚高），色差兜底——真命中 ~10，平坦区域 ~40+；白屏闪帧（色差
+# ≈0）拦不住属已接受风险，点空后确认框不出现自然落回候选
+_SKIP_MAX_COLOR_DIFF = 30
 # mystic 检查链：选助战与开始任务之间的礼装核对节点 + 不符时的画面锚点兜底节点
 _T_MYSTIC_CHECK = "检查礼装"
 _T_MYSTIC_MISMATCH = "礼装不符"
-# 礼装槽位识别分区：助战选择画面左下角，实测偏了再调
-_MYSTIC_SLOT_REGION = "左下"
+# 礼装子步骤等待时长：编队画面送达后槽位图标即时渲染，超时即判定不符
+_MYSTIC_CHECK_TIMEOUT = 2
 # 苹果点击节点的最大平均色差：模板匹配分不开灰化图标（相关系数归一化了
 # 亮度对比度），改用逐像素色差；实测值偏了看 [recognizer] 日志微调
 _SILVER_APPLE_MAX_COLOR_DIFF = 15.0
@@ -79,20 +85,29 @@ def _resolve_mystic(task):
     return mystics.resolve_mystic(value)["name"]
 
 
-# mystic 检查链节点：检查礼装只识别不点击（点它会打开礼装选择窗）。礼装
-# 不符不能做无条件兜底节点——选助战点击后的转场空帧里礼装图标还没渲染，
-# 第一帧就会误判收束；改用开始任务按钮锚定编队画面，画面送达而礼装图标
-# 不匹配才经 end_reason 提前收束，worker 回退剩余轮数并提示手动更换。
-# 每轮选助战后都检查——连续出击继承礼装，正确时只是一帧匹配
+# mystic 检查链节点：检查礼装以开始任务按钮锚定编队画面——助战列表的
+# 好友条目左下也显示礼装图标，不锚定会在编队画面送达前就误判（列表里
+# 其他好友的礼装撞上就提前放行）。锚定命中后子步骤只识别礼装槽图标：
+# 匹配 → next 开始任务；超时不匹配 → on_error 经礼装不符收束，worker
+# 回退剩余轮数并提示手动更换。每轮选助战后都检查——连续出击继承礼装，
+# 正确时只是一帧匹配的开销
 def _mystic_node_map(mystic):
     if mystic is None:
         return {}
     return {
         _T_MYSTIC_CHECK: {
-            "template": f"礼装池/{mystic}",
-            "region": _MYSTIC_SLOT_REGION,
+            "template": _T_START,
+            "region": "右下",
             "action": "none",
+            "steps": [
+                {
+                    "template": f"礼装池/{mystic}",
+                    "mode": "none",
+                    "timeout": _MYSTIC_CHECK_TIMEOUT,
+                }
+            ],
             "next": ["开始任务"],
+            "on_error_next": [_T_MYSTIC_MISMATCH],
             "_phase": "准备",
         },
         _T_MYSTIC_MISMATCH: {
@@ -131,8 +146,8 @@ def _build_standard_farm(task):
             "template": "助战池/选助战",
             "region": "右",
             # 指定礼装时经检查链过渡，开始任务不能同列——礼装不符时它
-            # 会照常命中点击，绕过检查
-            "next": ([_T_MYSTIC_CHECK, _T_MYSTIC_MISMATCH] if mystic else ["开始任务"]),
+            # 会照常命中点击，绕过检查；不符路由由检查礼装的 on_error 承担
+            "next": ([_T_MYSTIC_CHECK] if mystic else ["开始任务"]),
             # 周回外壳节点标记：无子步骤，执行进度落在「准备」锚点行
             "_phase": "准备",
         },
@@ -140,8 +155,39 @@ def _build_standard_farm(task):
             "template": _T_START,
             "region": "右下",
             "timeout": 3,
+            "next": ["跳过演出", _battle_node(1), *_apple_nodes()],
+            "_phase": "准备",
+        },
+        # 跳过链：开场 / 通关演出都可能挂跳过按钮，点它后在确认弹窗点"是"。
+        # 候选序即可选等待——按钮没出现就落回下一候选，不阻塞、无需超时。
+        # 白屏闪帧假命中点空也无害，确认框不出现自然落回后续候选
+        "跳过演出": {
+            "template": _T_SKIP,
+            # 按钮位置固定（实测 1280x720 下 1126,12 起 142x56），收窄到
+            # 按钮邻域：右上别名的大区域里战斗画面亮部会出一串 0.9+ 虚高
+            # 候选，全靠色差兜底剔除，日志噪音大且留有误点窗口
+            "region": "1090, 0, 1280, 100",
+            "max_color_diff": _SKIP_MAX_COLOR_DIFF,
+            "next": ["演出确认", _battle_node(1), *_apple_nodes()],
+            "_phase": "准备",
+        },
+        "演出确认": {
+            "template": _T_YES,
             "next": [_battle_node(1), *_apple_nodes()],
             "_phase": "准备",
+        },
+        "跳过收尾": {
+            "template": _T_SKIP,
+            # 位置同跳过演出：固定按钮邻域，见那里的注释
+            "region": "1090, 0, 1280, 100",
+            "max_color_diff": _SKIP_MAX_COLOR_DIFF,
+            "next": ["收尾确认", "结算点屏"],
+            "_phase": "收尾",
+        },
+        "收尾确认": {
+            "template": _T_YES,
+            "next": ["结算点屏"],
+            "_phase": "收尾",
         },
         **_mystic_node_map(mystic),
     }
@@ -153,7 +199,8 @@ def _build_standard_farm(task):
         if position + 1 < len(turns):
             next_candidates = [_battle_node(position + 2), "结算点屏"]
         else:
-            next_candidates = ["结算点屏"]
+            # 通关演出可能挂跳过按钮，候选序 = 可选等待：没出现就落回结算
+            next_candidates = ["跳过收尾", "结算点屏"]
         nodes[battle] = {
             "template": _T_ATTACK,
             "region": "右下",

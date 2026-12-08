@@ -9,7 +9,9 @@ from auto_chaldea.utils.screen import get_screen
 DEFAULT_TEMPLATE_SUFFIX = ".png"
 
 
-# 读取模板图像，缺少后缀时默认使用 PNG
+# 读取模板图像，缺少后缀时默认使用 PNG。
+# 带_alpha_通道的模板：alpha 即匹配掩码——0 的像素不参与相关系数与色差
+# 计算，用于半透明 UI（底色随关卡背景变）只锚定不透明部分
 def _load_template(template_dir, template_path):
     path = Path(str(template_path))
     if not path.suffix:
@@ -18,20 +20,41 @@ def _load_template(template_dir, template_path):
     try:
         image_data = np.fromfile(template_file, dtype=np.uint8)
     except OSError:
-        return None
-    return cv2.imdecode(image_data, cv2.IMREAD_COLOR)
+        return None, None
+    raw = cv2.imdecode(image_data, cv2.IMREAD_UNCHANGED)
+    if raw is None:
+        return None, None
+    if raw.ndim == 2:
+        return cv2.cvtColor(raw, cv2.COLOR_GRAY2BGR), None
+    if raw.shape[2] == 4:
+        alpha = raw[:, :, 3]
+        # 截图工具普遍存成 4 通道：全不透明的 alpha 不是掩码，走回
+        # TM_CCOEFF_NORMED——CCORR 无均值减除，平坦亮区分数虚高会乱命中
+        if (alpha < 255).any():
+            return raw[:, :, :3], alpha
+        return raw[:, :, :3], None
+    return raw, None
 
 
 # 在 frame 的 rect 区域 (x1, y1, x2, y2) 内做模板匹配，
-# 返回带全屏坐标的匹配列表
-def _match_in_region(template, frame, rect, threshold):
+# 返回带全屏坐标的匹配列表。
+# 带掩码模板走 TM_CCORR_NORMED（OpenCV 仅 TM_SQDIFF / TM_CCORR_NORMED 支持
+# 掩码）：无均值减除，全白画面等高亮场景的相关系数虚高，靠 max_color_diff 兜底
+def _match_in_region(template, frame, rect, threshold, alpha=None):
     x1, y1, x2, y2 = rect
     search_area = frame[y1:y2, x1:x2]
     template_height, template_width = template.shape[:2]
     if search_area.shape[0] < template_height or search_area.shape[1] < template_width:
         return []
 
-    res_match = cv2.matchTemplate(search_area, template, cv2.TM_CCOEFF_NORMED)
+    if alpha is None:
+        res_match = cv2.matchTemplate(search_area, template, cv2.TM_CCOEFF_NORMED)
+    else:
+        mask = cv2.merge([alpha] * 3).astype(np.float32) / 255.0
+        res_match = cv2.matchTemplate(
+            search_area, template, cv2.TM_CCORR_NORMED, mask=mask
+        )
+        res_match = np.nan_to_num(res_match, nan=0.0, posinf=0.0, neginf=0.0)
     return _extract_matches(
         res_match, template_width, template_height, x1, y1, threshold
     )
@@ -77,18 +100,24 @@ def _extract_matches(
 # 压暗灰化）相关系数照样 0.999；HSV 饱和度又只对"去饱和"型灰化有效——
 # 纯压暗的灰化饱和度近似不变。逐像素色差对两类灰化都敏感：可用目标与
 # 模板出自同一渲染管线，色差接近 0；压暗 / 去饱和都会显著拉大色差
-def _region_color_diff(frame, template, match):
+def _region_color_diff(frame, template, match, alpha=None):
     left, top = match["left"], match["top"]
     region = frame[top : top + match["height"], left : left + match["width"]]
-    return float(cv2.absdiff(region, template).mean())
+    diff = cv2.absdiff(region, template)
+    if alpha is not None:
+        diff = diff[alpha > 0]
+        if diff.size == 0:
+            return 0.0
+    return float(diff.mean())
 
 
 # 剔除与模板色差超过 max_color_diff 的匹配：灰化目标相关系数分不开，靠
-# 逐像素色差区分。命中与剔除都打印实测色差，供实机按日志校准阈值
-def _filter_color_diff(matches, frame, template, max_color_diff, template_path):
+# 逐像素色差区分。命中与剔除都打印实测色差，供实机按日志校准阈值。
+# 掩码模板的双职责：剔除全白画面等高亮场景下 TM_CCORR_NORMED 的虚高误报
+def _filter_color_diff(matches, frame, template, max_color_diff, template_path, alpha=None):
     kept = []
     for match in matches:
-        diff = _region_color_diff(frame, template, match)
+        diff = _region_color_diff(frame, template, match, alpha)
         if diff > max_color_diff:
             print(
                 f"[recognizer] drop {template_path} match at "
@@ -153,7 +182,7 @@ def find_all_matches(
     if screen is None:
         screen = get_screen(adb_path=adb_path, device=device)
 
-    template = _load_template(template_dir, template_path)
+    template, alpha = _load_template(template_dir, template_path)
     if template is None:
         return []
 
@@ -162,10 +191,10 @@ def find_all_matches(
     if region is None:
         region = (0, 0, frame_width, frame_height)
 
-    matches = _match_in_region(template, frame, region, threshold)
+    matches = _match_in_region(template, frame, region, threshold, alpha)
     if max_color_diff is not None:
         matches = _filter_color_diff(
-            matches, frame, template, float(max_color_diff), template_path
+            matches, frame, template, float(max_color_diff), template_path, alpha
         )
     return _compact_matches(matches)
 
@@ -191,22 +220,25 @@ def find_all_matches_multi(
     search_area, offset_x, offset_y = _crop_frame(frame, region)
 
     candidates = []
+    frame_height, frame_width = frame.shape[:2]
     for template_path in template_paths:
-        template = _load_template(template_dir, template_path)
+        template, alpha = _load_template(template_dir, template_path)
         if template is None:
             continue
 
-        template_height, template_width = template.shape[:2]
-        if (
-            search_area.shape[0] < template_height
-            or search_area.shape[1] < template_width
-        ):
-            continue
-
-        res_match = cv2.matchTemplate(search_area, template, cv2.TM_CCOEFF_NORMED)
-        for match in _extract_matches(
-            res_match, template_width, template_height, offset_x, offset_y, threshold
-        ):
+        matches = _match_in_region(
+            template,
+            frame,
+            (
+                offset_x,
+                offset_y,
+                min(frame_width, offset_x + search_area.shape[1]),
+                min(frame_height, offset_y + search_area.shape[0]),
+            ),
+            threshold,
+            alpha,
+        )
+        for match in matches:
             match["template"] = str(template_path)
             candidates.append(match)
 
@@ -246,24 +278,27 @@ def find_best_match(
     if screen is None:
         screen = get_screen(adb_path=adb_path, device=device)
 
-    template = _load_template(template_dir, template_path)
+    template, alpha = _load_template(template_dir, template_path)
     if template is None:
         return None
 
     frame = screen.capture()
     search_area, offset_x, offset_y = _crop_frame(frame, region)
 
-    template_height, template_width = template.shape[:2]
-    if search_area.shape[0] < template_height or search_area.shape[1] < template_width:
+    matches = _match_in_region(
+        template,
+        frame,
+        (
+            offset_x,
+            offset_y,
+            offset_x + search_area.shape[1],
+            offset_y + search_area.shape[0],
+        ),
+        threshold,
+        alpha,
+    )
+    if not matches:
         return None
 
-    res_match = cv2.matchTemplate(search_area, template, cv2.TM_CCOEFF_NORMED)
-    _, max_val, _, max_loc = cv2.minMaxLoc(res_match)
-    if max_val < threshold:
-        return None
-
-    return {
-        "x": offset_x + max_loc[0] + template_width // 2,
-        "y": offset_y + max_loc[1] + template_height // 2,
-        "confidence": max_val,
-    }
+    best = max(matches, key=lambda m: m["confidence"])
+    return {"x": best["x"], "y": best["y"], "confidence": best["confidence"]}
