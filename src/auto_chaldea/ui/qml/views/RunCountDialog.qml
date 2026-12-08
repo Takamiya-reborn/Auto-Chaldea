@@ -82,12 +82,12 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 16
 
-            // 游戏同款三角步进键：红减左指 / 蓝加右指
+            // 游戏同款三角步进键：红减左指 / 蓝加右指；
+            // 边界值不置灰（游戏行为），越界点击由 clamp 吸收为无操作
             ArrowButton {
                 direction: "left"
                 text: "−"
                 anchors.verticalCenter: parent.verticalCenter
-                enabled: dialog.count > dialog.minCount
                 onClicked: dialog.count = dialog.clamp(dialog.count - 1)
             }
 
@@ -121,7 +121,6 @@ Window {
                 direction: "right"
                 text: "+"
                 anchors.verticalCenter: parent.verticalCenter
-                enabled: dialog.count < dialog.maxCount
                 onClicked: dialog.count = dialog.clamp(dialog.count + 1)
             }
         }
