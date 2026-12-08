@@ -14,7 +14,8 @@ Rectangle {
     // 默认选中任务面板（启动即任务页，对照旧版 set_checked(PANEL_TASKS)）
     property int checkedIndex: 0
 
-    width: 84
+    // 100 = 容纳菱形对角线 81.4（48*1.2 方块转 45°）再加两侧 ~9px 边距
+    width: 100
     color: Theme.panelVeil
 
     // 右缘分隔线
@@ -33,17 +34,28 @@ Rectangle {
         property string glyph
         property string label
 
-        implicitWidth: 84
-        implicitHeight: 80
+        implicitWidth: 100
+        implicitHeight: 92
 
         ActivityDiamond {
             anchors.centerIn: parent
             glyph: button.glyph
             label: button.label
             dimmed: bar.checkedIndex !== button.index
+            // 按压回弹与常规按钮一致（ArrowButton 同款参数）；缩放只挂
+            // 图标，热区保持原尺寸
+            scale: tapHandler.pressed ? 0.94 : 1.0
+
+            Behavior on scale {
+                NumberAnimation {
+                    duration: 80
+                    easing.type: Easing.OutQuad
+                }
+            }
         }
 
         TapHandler {
+            id: tapHandler
             onTapped: bar.panelRequested(button.index)
         }
         HoverHandler {
