@@ -12,8 +12,6 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scap import find_single_tcp_device, parse_port
 
-# 编队画面左下角的御主装备按钮（圆形礼装图标）：BOX = 裁剪框的左上角
-# 坐标 (x, y)，BOX_SIZE = 框宽高，1280x720 基准
 BOX = (11, 638)
 BOX_SIZE = (79, 79)
 SCREEN_SIZE = (1280, 720)
@@ -71,7 +69,7 @@ def find_latest_screenshot(directory):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="截取左下角御主装备按钮，裁剪礼装图标存入 礼装池/"
+        description="截取御主装备按钮，裁剪礼装图标存入 礼装池/"
     )
     parser.add_argument(
         "name",

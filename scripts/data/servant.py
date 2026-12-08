@@ -200,21 +200,43 @@ def parse_flow_list(text):
     return []
 
 
-def update_yaml(existing_text, info):
+def update_yaml(existing_text, info, target):
     # 已有档案的合并更新：只动可自动推导的字段，全部手工取值原样保留
     lines = existing_text.rstrip("\n").splitlines()
     changes = []
 
-    # 名称不一致说明页面传错了，不静默改写身份字段
-    for line in lines:
-        if line.startswith("名称:"):
-            local_name = line[len("名称:") :].strip()
-            if local_name != info["name"]:
-                raise SystemExit(
-                    f"档案 {local_name!r} 与页面从者 {info['name']!r} 不一致，"
-                    "请确认页面名（确要重建请用 --force）"
-                )
-            break
+    expected_filename = ILLEGAL_FILENAME.sub("＿", info["name"])
+    if target.stem != expected_filename or target.parent.name != info["class"]:
+        raise SystemExit(
+            f"档案路径 {target} 与查询从者 "
+            f"{info['class']}/{expected_filename}.yaml 不一致"
+        )
+
+    def sync_identity_field(key, value, insert_after=None):
+        prefix = f"{key}:"
+        for index, line in enumerate(lines):
+            if line.startswith(prefix):
+                if line[len(prefix) :].strip() != value:
+                    lines[index] = f"{prefix} {value}"
+                    changes.append(f"{key}已同步: {value}")
+                return
+
+        if insert_after is None:
+            index = 0
+            while index < len(lines) and (
+                lines[index].startswith("#") or not lines[index].strip()
+            ):
+                index += 1
+        else:
+            index = next(
+                (i + 1 for i, line in enumerate(lines) if line.startswith(insert_after)),
+                0,
+            )
+        lines.insert(index, f"{prefix} {value}")
+        changes.append(f"{key}已按档案路径补回: {value}")
+
+    sync_identity_field("名称", info["name"])
+    sync_identity_field("职介", info["class"], insert_after="名称:")
 
     # 昵称：并集，本地顺序在前
     for index, line in enumerate(lines):
@@ -344,9 +366,7 @@ def run_check():
         )
         if servant.np_templates is None:
             if np_disk:
-                problems.append(
-                    f"{servant.name}: 宝具/ 已有卡面但 模板 未登记宝具名"
-                )
+                problems.append(f"{servant.name}: 宝具/ 已有卡面但 模板 未登记宝具名")
             else:
                 todos.append(f"{servant.name}: 宝具卡面待截图登记（宝具.模板）")
         else:
@@ -448,7 +468,7 @@ def main():
         changes = []
         mode = "重建" if args.force and existing is not None else "生成"
     else:
-        yaml_text, changes = update_yaml(existing, info)
+        yaml_text, changes = update_yaml(existing, info, target)
         mode = "更新"
 
     if args.print:
@@ -472,8 +492,7 @@ def main():
             "头像为 avatar*.png），截好即自动生效，档案不登记立绘"
         )
         print(
-            "宝具约定：卡面放 角色池/<名称>/宝具/<宝具名>.png，"
-            "档案 宝具.模板 填宝具名"
+            "宝具约定：卡面放 角色池/<名称>/宝具/<宝具名>.png，档案 宝具.模板 填宝具名"
         )
     scan_local_templates()
 

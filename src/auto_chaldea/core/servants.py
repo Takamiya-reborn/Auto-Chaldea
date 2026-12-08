@@ -61,9 +61,9 @@ class Servant:
     # 单份档案：字段校验（立绘/头像/宝具由目录扫描解析，档案不再登记灵基形态）
     def __init__(self, data, path):
         self.path = path
-        self.name = str(data.get("名称") or "").strip()
+        self.name = str(data.get("名称") or path.stem).strip()
         if not self.name:
-            raise ValueError(f"{path}: 缺少 名称 字段")
+            raise ValueError(f"{path}: 从者文件名不能为空")
         class_name = str(data.get("职介") or "").strip()
         if class_name != path.parent.name:
             raise ValueError(

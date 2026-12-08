@@ -2,7 +2,7 @@ task_name: 日常虐菜
 prerequisite: 1号位所长，2号位仇龙娘，3号位杀狐，御主穿CD服
 troop: [所长, 终结的伊丽莎白, 杀狐]
 type: flow
-mystic:
+mystic: CD服
 turns:
   1:
     skills:

@@ -1,6 +1,6 @@
 task_name: 日常虐菜
 prerequisite: 1号位所长，2号位哈贝喵，3号位杀狐，御主随便穿，不用衣服
-troop: [U-奥尔加玛丽, 哈贝特洛特, 杀狐]
+troop: [所长, 哈贝特洛特, 杀狐]
 type: flow
 turns:
   1:
@@ -20,7 +20,7 @@ turns:
   3:
     skills:
       - skill: 杀狐/1
-        target: 奥尔加玛丽/1
+        target: 所长
       - skill: 所长/1
       - skill: 所长/2
     cards:

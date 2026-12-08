@@ -29,7 +29,7 @@ turns:
     skills:
       - skill: 所长/2
         target: 奥尔加玛丽/1
-      - skill: 所长/1 # 原 region: 左下
+      - skill: 所长/1
     cards:
       - np: 所长
       - buster

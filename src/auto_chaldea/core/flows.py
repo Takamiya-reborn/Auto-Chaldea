@@ -9,6 +9,7 @@ FLOW_STANDARD_FARM = "标准周回"
 
 # 结算链与战斗节点的公共模板路径
 _T_TOUCH = "基本/请点击游戏界面"
+_T_START = "基本/开始任务"
 _T_NEXT = "基本/下一步"
 _T_ATTACK = "基本/attack"
 _T_MASTER = "基本/御主技能"
@@ -16,7 +17,7 @@ _T_CONTINUOUS = "基本/连续出击"
 _T_SILVER_APPLE = "基本/银苹果"
 _T_GOLD_APPLE = "基本/金苹果"
 _T_CONFIRM = "基本/决定"
-# mystic 检查链：选助战与开始任务之间的礼装核对节点 + 不符时的无条件兜底节点
+# mystic 检查链：选助战与开始任务之间的礼装核对节点 + 不符时的画面锚点兜底节点
 _T_MYSTIC_CHECK = "检查礼装"
 _T_MYSTIC_MISMATCH = "礼装不符"
 # 礼装槽位识别分区：助战选择画面左下角，实测偏了再调
@@ -78,10 +79,11 @@ def _resolve_mystic(task):
     return mystics.resolve_mystic(value)["name"]
 
 
-# mystic 检查链节点：检查礼装只识别不点击（点它会打开礼装选择窗）；礼装
-# 不符为无条件兜底节点，礼装错误的第一帧即经 end_reason 提前收束，worker
-# 回退剩余轮数并提示手动更换。每轮选助战后都检查——连续出击继承礼装，
-# 正确时只是一帧匹配
+# mystic 检查链节点：检查礼装只识别不点击（点它会打开礼装选择窗）。礼装
+# 不符不能做无条件兜底节点——选助战点击后的转场空帧里礼装图标还没渲染，
+# 第一帧就会误判收束；改用开始任务按钮锚定编队画面，画面送达而礼装图标
+# 不匹配才经 end_reason 提前收束，worker 回退剩余轮数并提示手动更换。
+# 每轮选助战后都检查——连续出击继承礼装，正确时只是一帧匹配
 def _mystic_node_map(mystic):
     if mystic is None:
         return {}
@@ -94,6 +96,8 @@ def _mystic_node_map(mystic):
             "_phase": "准备",
         },
         _T_MYSTIC_MISMATCH: {
+            "template": _T_START,
+            "region": "右下",
             "action": "none",
             "end_reason": f"礼装不符：请手动更换为「{mystic}」后重试",
             "_phase": "准备",
@@ -133,7 +137,7 @@ def _build_standard_farm(task):
             "_phase": "准备",
         },
         "开始任务": {
-            "template": "基本/开始任务",
+            "template": _T_START,
             "region": "右下",
             "timeout": 3,
             "next": [_battle_node(1), *_apple_nodes()],
@@ -200,7 +204,7 @@ def _build_standard_farm(task):
             },
             # 任务完成（终点线锚点）：自由关卡回地图 = 全部轮次收束
             "任务完成": {
-                "template": "基本/开始任务",
+                "template": _T_START,
                 "region": "右下",
                 "action": "none",
                 "stable_seconds": 3,
