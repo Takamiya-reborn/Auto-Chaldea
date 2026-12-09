@@ -11,8 +11,12 @@ ApplicationWindow {
     id: window
 
     visible: App.connectState === "ok"
-    width: 1120
+    width: 1280
     height: 720
+    // 详情区 = 窗口宽 - 活动栏 - 侧栏 300，小于 1280 时操作按钮行
+    // （约 582px）会超出详情内容区，故锁定最小尺寸
+    minimumWidth: 1280
+    minimumHeight: 720
     title: "Auto-Chaldea"
     color: Theme.canvas
 

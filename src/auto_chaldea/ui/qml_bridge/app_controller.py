@@ -21,8 +21,12 @@ from auto_chaldea.ui.qml_bridge.models import (
 from auto_chaldea.ui.runtime.device_monitor import DeviceMonitor
 from auto_chaldea.ui.runtime.state import RunStateStore
 from auto_chaldea.ui.runtime.worker import TaskWorker
-from auto_chaldea.utils.adb_device import disconnect_device
-from auto_chaldea.utils.paths import TASK_DIR, TEMPLATE_DIR
+from auto_chaldea.utils.adb_device import (
+    DeviceDisconnectedError,
+    disconnect_device,
+    get_size,
+)
+from auto_chaldea.utils.paths import ADB_PATH, TASK_DIR, TEMPLATE_DIR
 
 
 # 在文件管理器中打开目录（card_tree.open_directory 的移植）
@@ -134,6 +138,8 @@ class AppController(QObject):
         self._running = False
         self._paused = False
         self._running_row = -1
+        # 多节点共享的表格行（锚点行）：终态高亮不推进，防 running 拉回弹跳
+        self._shared_rows = set()
         # 跳步防抖：点击置位，执行端消费（skip_consumed）后复位
         self._skip_pending = False
 
@@ -319,6 +325,7 @@ class AppController(QObject):
             self._filename = ""
             self._step_rows = {}
             self._row_count = 0
+            self._shared_rows = set()
             self._selected_task_path = ""
             self._task_troop = ""
             self._task_mystic = ""
@@ -332,6 +339,16 @@ class AppController(QObject):
         self._filename = relpath
         self._step_rows = node_rows
         self._row_count = len(rows)
+        # 多节点共享的行（flow 的准备/收尾锚点行）：终态后不做高亮推进，
+        # 否则下一个共享节点的 running 会把高亮拉回来，来回弹跳
+        row_owners = {}
+        for owners in node_rows.values():
+            for row in set(owners):
+                row_owners.setdefault(row, 0)
+                row_owners[row] += 1
+        self._shared_rows = {
+            row for row, count in row_owners.items() if count > 1
+        }
 
         name = task.get("task_name") or task.get("name") or "未命名任务"
         self._task_title = name
@@ -495,6 +512,20 @@ class AppController(QObject):
                 )
                 return
 
+        # 运行期分辨率兜底：连接时已把关，但连接后仍可能改动模拟器分辨率
+        device = f"127.0.0.1:{int(port)}" if port else None
+        try:
+            width, height = get_size(adb_path=ADB_PATH, device=device)
+        except DeviceDisconnectedError as error:
+            self._set_status(f"无法读取设备分辨率（{error}）", FGO["danger"])
+            return
+        if (width, height) != (1280, 720):
+            self._set_status(
+                f"分辨率 {width}×{height} 不支持，请调整为 1280×720",
+                FGO["danger"],
+            )
+            return
+
         self._step_model.clear_results()
         self._store.begin_session(int(count))
         # 苹果策略写入状态仓：图内苹果点击节点 gate 于 use_apples，
@@ -619,8 +650,12 @@ class AppController(QObject):
             self._step_model.set_result(row, "已执行", FGO["success"])
         else:
             self._step_model.set_result(row, "未匹配", FGO["danger"])
-        if self._running_row == row:
-            self._advance_running_row(row)
+        # 终态后高亮移交下一行——仅当该行真正"走完"：同行还有本节点的
+        # 后续步骤（_merge_prev 合并行），或行被多个节点共享（准备/收尾
+        # 锚点行）时都不推进，否则下一个 running 事件把高亮拉回，来回弹跳
+        if self._running_row == row and row not in rows[position + 1:]:
+            if row not in self._shared_rows:
+                self._advance_running_row(row)
 
     # 终态后高亮移交 row+1；越界（末行）则撤高亮。此时下一行尚未识别
     # 命中，只亮行不写结果列——「运行中」留给 running 事件写
@@ -702,8 +737,19 @@ class AppController(QObject):
         worker.signals.finished.connect(self._on_connect_finished)
         QThreadPool.globalInstance().start(worker)
 
-    def _on_connect_finished(self, port, ok, message):
+    def _on_connect_finished(self, port, ok, message, resolution=""):
         if ok:
+            # 分辨率门槛：adb 连得上但分辨率不符同样按失败处理，警告留在
+            # 连接窗，确认无误才放行进入主窗（读取失败不拦，交运行期兜底）
+            if resolution and resolution != "1280×720":
+                self._connect_state = "failed"
+                self._connect_message = (
+                    f"分辨率 {resolution} 不支持，请调整为 1280×720"
+                )
+                self.connectStateChanged.emit()
+                self.connectMessageChanged.emit()
+                self.connectFinished.emit(False, self._connect_message)
+                return
             self._disconnecting = False
             self._device_port = port
             self._initial_port = port

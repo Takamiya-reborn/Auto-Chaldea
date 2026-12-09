@@ -5,14 +5,19 @@ import subprocess
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
-from auto_chaldea.utils.adb_device import connect_to_device
+from auto_chaldea.utils.adb_device import (
+    DeviceDisconnectedError,
+    connect_to_device,
+    get_size,
+)
 from auto_chaldea.utils.paths import ADB_PATH
 from auto_chaldea.utils.process import hidden_window_kwargs
 
 
 class _ConnectSignals(QObject):
-    # 参数：端口号、是否成功、失败信息（成功时为空）
-    finished = Signal(int, bool, str)
+    # 参数：端口号、是否成功、失败信息（成功时为空）、分辨率 "宽×高"
+    # （读取失败为空串；是否受支持由控制器判定）
+    finished = Signal(int, bool, str, str)
 
 
 class ConnectWorker(QRunnable):
@@ -29,7 +34,18 @@ class ConnectWorker(QRunnable):
         except Exception as error:  # noqa: BLE001 - 连接出错必须可以重试
             ok = False
             message = f"连接出错：{error}"
-        self.signals.finished.emit(self.port, ok, message)
+        # adb connect 成功后先读分辨率：app 只支持 1280×720，控制器凭
+        # 该值决定放行还是把警告留在连接窗
+        resolution = ""
+        if ok:
+            try:
+                width, height = get_size(
+                    adb_path=ADB_PATH, device=f"127.0.0.1:{self.port}"
+                )
+                resolution = f"{width}×{height}"
+            except DeviceDisconnectedError:
+                resolution = ""
+        self.signals.finished.emit(self.port, ok, message, resolution)
 
 
 # 常见模拟器的 ADB 端口：标准段（步进 2）/ 夜神 62001 / MuMu 7555 与

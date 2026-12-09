@@ -20,6 +20,10 @@ _RAW_FORMAT_RGBA = 1
 _RAW_FORMAT_BGRA = 5
 # 解析出的宽高超出该范围视为格式不符，走 PNG 兜底
 _MAX_CAPTURE_DIM = 8192
+# stdout 警告前缀扫描上限：MuMu 补丁版截屏在多显示器时向 stdout 打
+# [Warning] 文本，图像数据从警告之后开始——原始头/PNG 魔数不再位于偏移 0
+_PREFIX_SCAN_LIMIT = 4096
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 class ScreenSource:
@@ -90,38 +94,49 @@ class ScreenSource:
 
     def _screencap_png(self):
         data = self._run_screencap(png=True)
+        # 警告前缀剥离：PNG 数据从魔数开始
+        offset = data.find(_PNG_SIGNATURE)
+        if offset > 0:
+            data = data[offset:]
         frame = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
             raise DeviceDisconnectedError("无法解析模拟器屏幕")
         return frame
 
 
-# 解析 screencap 原始输出为 BGR 帧；格式不符返回 None（交给 PNG 兜底）
+# 解析 screencap 原始输出为 BGR 帧；格式不符返回 None（交给 PNG 兜底）。
+# 头部可能不在偏移 0（警告前缀污染）：在限定窗口内扫描伪头部，偏移
+# 非零时要求尾部尺寸精确吻合（header + 宽×高×4 = 总长），杜绝误报
 def _decode_raw_screencap(data):
     if not data:
         return None
+    scan_limit = min(len(data), _PREFIX_SCAN_LIMIT)
     for header_size in _RAW_CANDIDATE_HEADERS:
         if len(data) <= header_size:
             continue
-        width, height, pixel_format = struct.unpack_from("<III", data, 0)
-        if not (
-            0 < width <= _MAX_CAPTURE_DIM
-            and 0 < height <= _MAX_CAPTURE_DIM
-            and pixel_format in (_RAW_FORMAT_RGBA, _RAW_FORMAT_BGRA)
-        ):
-            continue
-        expected = header_size + width * height * 4
-        if len(data) < expected:
-            continue
-        pixels = np.frombuffer(
-            data, dtype=np.uint8, count=width * height * 4, offset=header_size
-        ).reshape(height, width, 4)
-        code = (
-            cv2.COLOR_RGBA2BGR
-            if pixel_format == _RAW_FORMAT_RGBA
-            else cv2.COLOR_BGRA2BGR
-        )
-        return cv2.cvtColor(pixels, code)
+        for offset in range(0, scan_limit - header_size):
+            width, height, pixel_format = struct.unpack_from("<III", data, offset)
+            if not (
+                0 < width <= _MAX_CAPTURE_DIM
+                and 0 < height <= _MAX_CAPTURE_DIM
+                and pixel_format in (_RAW_FORMAT_RGBA, _RAW_FORMAT_BGRA)
+            ):
+                continue
+            expected = header_size + width * height * 4
+            if offset:
+                if len(data) - offset != expected:
+                    continue
+            elif len(data) < expected:
+                continue
+            pixels = np.frombuffer(
+                data, dtype=np.uint8, count=width * height * 4, offset=offset
+            ).reshape(height, width, 4)
+            code = (
+                cv2.COLOR_RGBA2BGR
+                if pixel_format == _RAW_FORMAT_RGBA
+                else cv2.COLOR_BGRA2BGR
+            )
+            return cv2.cvtColor(pixels, code)
     return None
 
 

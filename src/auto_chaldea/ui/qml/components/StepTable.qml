@@ -285,6 +285,29 @@ Item {
             onContentYChanged: syncBar()
             onContentHeightChanged: syncBar()
             onHeightChanged: syncBar()
+
+            // 执行跟随：运行行变化时把该行滚进视口（居中偏置）。行已可见
+            // 则不动，不打断用户手动滚动；行数少内容不满一屏时无需滚动
+            function followRunning() {
+                const row = App.stepModel.runningRow
+                if (row < 0) {
+                    return
+                }
+                const rowTop = row * tableFrame.rowPx
+                const rowBottom = rowTop + tableFrame.rowPx
+                if (rowTop >= contentY && rowBottom <= contentY + height) {
+                    return
+                }
+                let target = rowTop - (height - tableFrame.rowPx) / 2
+                const travel = contentHeight - height
+                contentY = Math.max(0, Math.min(target, Math.max(0, travel)))
+            }
+            Connections {
+                target: App.stepModel
+                function onRunningRowChanged() {
+                    table.followRunning()
+                }
+            }
         }
     }
 

@@ -75,15 +75,110 @@ Window {
             color: "#d9e6ef"
         }
 
-        // 设备下拉（候选 = 扫描到的模拟器）+ 等高方形刷新钮
-        Row {
+        // 设备下拉（候选 = 扫描到的模拟器）与刷新合并为一枚白金胶囊，
+        // 竖线分隔左右两区：左区点开候选列表，右区重新扫描
+        Item {
+            id: deviceCapsule
+
             width: parent.width
-            spacing: 12
+            height: 46
+
+            readonly property int refreshWidth: 46
+
+            // 胶囊底板（对照 PillButton 留白 6 / 圆角 16）：悬停描边加深、
+            // 按下更深，连接中置灰
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 6
+                radius: 16
+                border.width: 2
+                border.color: !connectWindow.connecting
+                    ? portBox.down ? "#b3973c"
+                        : portBox.hovered || refreshZone.hovered
+                        ? Theme.accent : Theme.pillGold
+                    : "#4d5c6b"
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: !connectWindow.connecting
+                            ? portBox.down ? "#efe9d6" : "#ffffff" : "#6b7d90"
+                    }
+                    GradientStop {
+                        position: 0.55
+                        color: !connectWindow.connecting
+                            ? portBox.down ? "#ddd5bc"
+                                : portBox.hovered || refreshZone.hovered
+                                ? "#fbf9f1" : "#f7f5ec" : "#6b7d90"
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: !connectWindow.connecting
+                            ? portBox.down ? "#ddd5bc"
+                                : portBox.hovered || refreshZone.hovered
+                                ? "#ece7d4" : "#e3ddc8" : "#6b7d90"
+                    }
+                }
+            }
+
+            // 弹层展开时把底板下圆角补成直角、两侧金边补直到缝，与弹层
+            // 拼成一个大胶囊；填充延续底板同款纵向渐变（取展开区间的
+            // 两端色），边框色随悬停/按下联动
+            Item {
+                visible: portBox.popup.opened
+                x: 6
+                y: parent.height - 22
+                width: parent.width - 12
+                height: 16
+
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0.0
+                            color: connectWindow.connecting ? "#6b7d90"
+                                : portBox.down ? "#ddd5bc"
+                                : portBox.hovered ? "#fbf9f1" : "#f7f5ec"
+                        }
+                        GradientStop {
+                            position: 1.0
+                            color: connectWindow.connecting ? "#6b7d90"
+                                : portBox.down ? "#ddd5bc"
+                                : portBox.hovered ? "#ece7d4" : "#e3ddc8"
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 2
+                    height: parent.height
+                    color: connectWindow.connecting ? "#4d5c6b"
+                        : portBox.down ? "#b3973c"
+                        : portBox.hovered || refreshZone.hovered
+                        ? Theme.accent : Theme.pillGold
+                }
+                Rectangle {
+                    x: parent.width - 2
+                    width: 2
+                    height: parent.height
+                    color: connectWindow.connecting ? "#4d5c6b"
+                        : portBox.down ? "#b3973c"
+                        : portBox.hovered || refreshZone.hovered
+                        ? Theme.accent : Theme.pillGold
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 2
+                    color: connectWindow.connecting ? "#4d5c6b"
+                        : portBox.down ? "#b3973c"
+                        : portBox.hovered || refreshZone.hovered
+                        ? Theme.accent : Theme.pillGold
+                }
+            }
 
             ComboBox {
                 id: portBox
 
-                width: parent.width - refreshButton.width - parent.spacing
+                width: parent.width - parent.refreshWidth
                 height: 46
                 enabled: !connectWindow.connecting
                 model: App.deviceList
@@ -101,32 +196,8 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                 }
 
-                // 白金胶囊，与 PillButton 同款
-                background: Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 6
-                    radius: 16
-                    border.width: 2
-                    border.color: portBox.down || portBox.activeFocus
-                        ? "#b3973c"
-                        : portBox.hovered ? Theme.accent : Theme.pillGold
-                    gradient: Gradient {
-                        GradientStop {
-                            position: 0.0
-                            color: portBox.down ? "#efe9d6" : "#ffffff"
-                        }
-                        GradientStop {
-                            position: 0.55
-                            color: portBox.down ? "#ddd5bc"
-                                : portBox.hovered ? "#fbf9f1" : "#f7f5ec"
-                        }
-                        GradientStop {
-                            position: 1.0
-                            color: portBox.down ? "#ddd5bc"
-                                : portBox.hovered ? "#ece7d4" : "#e3ddc8"
-                        }
-                    }
-                }
+                // 背景由外层胶囊承担
+                background: null
 
                 indicator: Text {
                     anchors.right: parent.right
@@ -164,54 +235,118 @@ Window {
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        radius: 4
+                        // 行高 30 的胶囊条，与胶囊家族同形，无描边
+                        radius: 15
                         color: portItem.highlighted ? "#f0e6c8" : "transparent"
-                        border.width: portItem.highlighted ? 1 : 0
-                        border.color: Theme.accent
                     }
                     highlighted: portBox.highlightedIndex === portItem.index
                 }
 
                 // 弹层用显式 ListView（官方定制模式）
                 popup: Popup {
-                    y: portBox.height + 2
-                    width: portBox.width
+                    // 弹层显式挂靠胶囊本体，坐标即胶囊坐标系，杜绝隐式
+                    // 重定位；与底板同宽同缘、上下紧贴（底板 inset 6），
+                    // 圆角一致；无候选时撑到一行高显示占位文案
+                    parent: deviceCapsule
+                    x: 6
+                    y: deviceCapsule.height - 6
+                    width: deviceCapsule.width - 12
                     implicitHeight: Math.min(
                         contentItem.implicitHeight + 8, 240)
                     padding: 4
 
-                    contentItem: ListView {
-                        clip: true
-                        implicitHeight: contentHeight
-                        model: portBox.delegateModel
-                        currentIndex: portBox.highlightedIndex
+                    contentItem: Item {
+                        implicitHeight: App.deviceList.length === 0
+                            ? 30 : list.contentHeight
+
+                        ListView {
+                            id: list
+
+                            anchors.fill: parent
+                            clip: true
+                            implicitHeight: contentHeight
+                            model: portBox.delegateModel
+                            currentIndex: portBox.highlightedIndex
+                        }
+
+                        Text {
+                            visible: App.deviceList.length === 0
+                            anchors.centerIn: parent
+                            text: App.scanning ? "正在扫描模拟器…"
+                                : "未检测到设备，请先启动模拟器"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontPx
+                            font.bold: true
+                            color: Theme.textOnCream
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
                     }
 
-                    background: Rectangle {
-                        radius: 6
-                        border.width: 2
-                        border.color: Theme.pillGold
-                        color: "#f7f5ec"
+                    background: Item {
+                        // 顶部伸出的圆角矩形容器被裁掉顶弧：弹层顶直角、
+                        // 直边金线从缝上延续、底部圆角收尾，与底板拼成
+                        // 一个大胶囊
+                        clip: true
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: parent.height + 40
+                            radius: 16
+                            border.width: 2
+                            border.color: Theme.pillGold
+                            color: "#f7f5ec"
+                        }
                     }
                 }
             }
 
-            PillButton {
-                id: refreshButton
+            // 竖线分隔：左区下拉、右区刷新
+            Rectangle {
+                x: parent.width - parent.refreshWidth
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1
+                height: 24
+                color: Theme.pillGold
+            }
 
-                // 方形图标钮：与下拉框等高对齐
-                implicitWidth: 46
-                implicitHeight: 46
-                glyph: Icons.refresh
-                glyphPixelSize: 14
-                enabled: !connectWindow.connecting
-                onClicked: App.refreshDevices()
+            // 刷新区：图标悬停变色，连接中置灰不可点
+            Item {
+                id: refreshZone
+
+                readonly property bool hovered: zoneHover.containsMouse
+
+                x: parent.width - parent.refreshWidth
+                width: parent.refreshWidth
+                height: parent.height
+
+                Text {
+                    anchors.centerIn: parent
+                    text: Icons.refresh
+                    font.family: Icons.family
+                    font.pixelSize: 14
+                    color: connectWindow.connecting ? Theme.disabledText
+                        : refreshZone.hovered ? Theme.accent : Theme.textOnCream
+                }
+
+                MouseArea {
+                    id: zoneHover
+
+                    anchors.fill: parent
+                    enabled: !connectWindow.connecting
+                    hoverEnabled: true
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: App.refreshDevices()
+                }
             }
         }
 
-        // 状态行：圆点 + 文案（失败信息 / 校验错误 / 断开提示），连接中不显示
+        // 状态行：圆点 + 文案（失败信息 / 校验错误 / 断开提示），连接中不显示。
+        // 槽位固定高度 + 单行省略：提示出现/消失不改变布局，窗口尺寸恒定
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
+            height: 24
             spacing: 6
 
             Rectangle {
@@ -229,6 +364,10 @@ Window {
             OutlinedText {
                 id: statusText
 
+                width: contentColumn.width - 20
+                anchors.verticalCenter: parent.verticalCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
                 text: connectWindow.connecting ? ""
                     : App.connectState === "failed" ? App.connectMessage
                     : connectWindow.errorMessage !== "" ? connectWindow.errorMessage

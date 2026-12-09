@@ -43,79 +43,67 @@ Item {
         anchors.margins: 20
         spacing: 12
 
-        OutlinedText {
-            id: titleLabel
-            text: App.taskTitle
-            font.pixelSize: 18
-            font.weight: Font.ExtraBold
-        }
-
-        OutlinedText {
-            id: descLabel
-            visible: App.taskDesc !== ""
-            text: App.taskDesc
-            font.pixelSize: Theme.fontPx
+        // 文本块收进子 Column：高度由布局引擎算，避免逐项手加导致溢出
+        Column {
+            id: textBlock
             width: parent.width
-            wrapMode: Text.WordWrap
-        }
+            spacing: 12
 
-        OutlinedText {
-            id: troopLabel
-            visible: App.taskTroop !== ""
-            text: App.taskTroop
-            font.pixelSize: Theme.fontPx
-            width: parent.width
-            wrapMode: Text.WordWrap
-        }
+            OutlinedText {
+                text: App.taskTitle
+                font.pixelSize: 18
+                font.weight: Font.ExtraBold
+            }
 
-        OutlinedText {
-            id: mysticLabel
-            visible: App.taskMystic !== ""
-            text: App.taskMystic
-            font.pixelSize: Theme.fontPx
-            width: parent.width
-            wrapMode: Text.WordWrap
-        }
+            OutlinedText {
+                visible: App.taskDesc !== ""
+                text: App.taskDesc
+                font.pixelSize: Theme.fontPx
+                width: parent.width
+                wrapMode: Text.WordWrap
+            }
 
-        OutlinedText {
-            id: supportLabel
-            visible: App.taskSupport !== ""
-            text: App.taskSupport
-            font.pixelSize: Theme.fontPx
-            width: parent.width
-            wrapMode: Text.WordWrap
+            OutlinedText {
+                visible: App.taskTroop !== ""
+                text: App.taskTroop
+                font.pixelSize: Theme.fontPx
+                width: parent.width
+                wrapMode: Text.WordWrap
+            }
+
+            OutlinedText {
+                visible: App.taskMystic !== ""
+                text: App.taskMystic
+                font.pixelSize: Theme.fontPx
+                width: parent.width
+                wrapMode: Text.WordWrap
+            }
+
+            OutlinedText {
+                visible: App.taskSupport !== ""
+                text: App.taskSupport
+                font.pixelSize: Theme.fontPx
+                width: parent.width
+                wrapMode: Text.WordWrap
+            }
         }
 
         StepTable {
             width: parent.width
-            height: parent.height - titleLabel.height
-                    - (descLabel.visible ? descLabel.height : 0)
-                    - (troopLabel.visible ? troopLabel.height : 0)
-                    - (mysticLabel.visible ? mysticLabel.height : 0)
-                    - (supportLabel.visible ? supportLabel.height : 0)
-                    - actionBar.height - 4 * 12
+            // 2 个间隙：文本块-表格、表格-操作栏
+            height: parent.height - textBlock.height - actionBar.height
+                    - 2 * parent.spacing
         }
 
-        // ---- 操作栏：状态（左） + 执行 / 暂停 / 下一步 / 停止（右） ----
-        Row {
+        // ---- 操作栏：执行 / 暂停 / 下一步 / 停止（右对齐） ----
+        Item {
             id: actionBar
             width: parent.width
-            spacing: 10
-
-            StatusLabel {
-                id: statusLabel
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            // 弹性占位：把四个操作按钮推到行尾
-            Item {
-                height: 1
-                width: parent.width - statusLabel.width - buttonsRow.width
-                    - 2 * parent.spacing
-            }
+            height: buttonsRow.height
 
             Row {
                 id: buttonsRow
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 10
 
