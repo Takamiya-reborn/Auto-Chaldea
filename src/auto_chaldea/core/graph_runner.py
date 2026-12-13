@@ -460,7 +460,7 @@ def _route_on_timeout(pending, nodes):
     return None
 
 
-# 用户跳过且无可选节点与自救边时的兜底：视为第一个有出边的候选已被
+# 用户跳过且无可选节点时的兜底：视为第一个有出边的候选已被
 # 手动处理，直接前往其 next——保证"下一步"始终推进图而不终止任务
 def _route_on_skip(pending, nodes):
     for name in pending:
@@ -474,14 +474,27 @@ def _route_on_skip(pending, nodes):
     return None
 
 
-# 跳步按渲染行推进：一跳 = 步骤表里的一行。先常规路由推进一次，落点
+# 跳步专用路由：只走正向边（timeout 节点的 next / 常规 next），不走
+# on_error_next——跳过并未真的等超时，无 timeout 的节点若落到 on_error
+# 兜底会把正常流程劫持进错误收尾节点（如 检查礼装 → 礼装不符）无限等待
+def _route_on_skip_advance(pending, nodes):
+    for name in pending:
+        if nodes[name].get("timeout") is not None:
+            nxt = nodes[name].get("next") or []
+            if nxt:
+                print(f"[graph] skip: optional node {name!r} advances to {nxt}")
+                return list(nxt)
+    return _route_on_skip(pending, nodes)
+
+
+# 跳步按渲染行推进：一跳 = 步骤表里的一行。先路由推进一次，落点
 # 仍渲染在同一表格行就继续推进（渲染行相同的节点 = 界面上的同一步骤，
 # 如「准备」行的选助战 + 开始任务），直到落入下一行；路由耗尽（无出边）
 # 或成环（回到已见候选集）则停在当前落点。row_of 缺失（无渲染映射）
 # 时退化为单步路由，与旧行为一致
 def _skip_advance(pending, nodes, row_of):
     start_row = _pending_row(pending, row_of)
-    routed = _route_on_timeout(pending, nodes) or _route_on_skip(pending, nodes)
+    routed = _route_on_skip_advance(pending, nodes)
     if routed is None:
         return None
     if row_of is None or start_row is None:
@@ -489,7 +502,7 @@ def _skip_advance(pending, nodes, row_of):
     current = routed
     seen = {tuple(pending), tuple(current)}
     while _pending_row(current, row_of) == start_row:
-        nxt = _route_on_timeout(current, nodes) or _route_on_skip(current, nodes)
+        nxt = _route_on_skip_advance(current, nodes)
         if nxt is None or tuple(nxt) in seen:
             break
         seen.add(tuple(nxt))
