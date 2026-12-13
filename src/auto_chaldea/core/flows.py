@@ -4,6 +4,7 @@
 import re
 
 from auto_chaldea.core import mystics, servants
+from auto_chaldea.utils.paths import TEMPLATE_DIR
 
 FLOW_STANDARD_FARM = "标准周回"
 
@@ -62,12 +63,23 @@ def expand_flow(task):
 # ---- 标准周回 ----
 
 
-# support 为预留字段（助战指定方案未定）：接受不报错，无任何行为
-def _check_reserved_support(task):
-    if task.get("support") is not None:
-        print(
-            "[flow] 'support' is reserved for future support-servant selection; ignored"
+# support → 指定助战从者：单个字符串。未指定用 default/ 通用锚点；指定
+# 用 specific/<名字> 专属描述文本模板，命中即点击选中该条目。专属模板
+# 未截图加载即报错；返回 (名字或 None, 选助战节点模板路径)
+def _resolve_support(task):
+    value = task.get("support")
+    if value in (None, ""):
+        return None, "助战池/default/选助战"
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"'support' must be a single servant name, got: {value!r}")
+    name = value.strip()
+    template = f"助战池/specific/{name}"
+    if not (TEMPLATE_DIR / f"{template}.png").is_file():
+        raise ValueError(
+            f"support {name!r}: 指定助战模板缺失 {template}.png，请先从助战"
+            f"列表截图该从者的专属描述文本"
         )
+    return name, template
 
 
 # mystic → 礼装名：单个字符串（礼装只能指定一个），名称/昵称经礼装档案
@@ -88,9 +100,9 @@ def _resolve_mystic(task):
 # mystic 检查链节点：检查礼装以开始任务按钮锚定编队画面——助战列表的
 # 好友条目左下也显示礼装图标，不锚定会在编队画面送达前就误判（列表里
 # 其他好友的礼装撞上就提前放行）。锚定命中后子步骤只识别礼装槽图标：
-# 匹配 → next 开始任务；超时不匹配 → on_error 经礼装不符收束，worker
-# 回退剩余轮数并提示手动更换。每轮选助战后都检查——连续出击继承礼装，
-# 正确时只是一帧匹配的开销
+# 匹配 → next 开始任务；超时不匹配 → on_error 进礼装不符节点等待人工
+# 更换（不收束，notify 弹系统通知，正确的图标出现即放行）。每轮选助战
+# 后都检查——连续出击继承礼装，正确时只是一帧匹配的开销
 def _mystic_node_map(mystic):
     if mystic is None:
         return {}
@@ -111,10 +123,12 @@ def _mystic_node_map(mystic):
             "_phase": "准备",
         },
         _T_MYSTIC_MISMATCH: {
-            "template": _T_START,
-            "region": "右下",
+            "template": f"礼装池/{mystic}",
             "action": "none",
-            "end_reason": f"礼装不符：请手动更换为「{mystic}」后重试",
+            "notify": (
+                f"礼装不符：请手动更换御主礼装为「{mystic}」，换好后自动继续"
+            ),
+            "next": ["开始任务"],
             "_phase": "准备",
         },
     }
@@ -136,15 +150,27 @@ def _build_standard_farm(task):
         )
     # troop 决定技能栏分区，否则共享技能图标会跨从者误命中
     troop = servants.resolve_troop(task.get("troop"))
-    _check_reserved_support(task)
+    support, support_template = _resolve_support(task)
     mystic = _resolve_mystic(task)
 
     # 连刷次数与苹果策略都由共享状态仓驱动，UI 开始执行时写入：
     # remaining = 尚未开始的轮数；use_apples / no_apples 互斥的会话级开关
     nodes = {
         "选助战": {
-            "template": "助战池/选助战",
+            "template": support_template,
             "region": "右",
+            # 指定助战时列表里没翻到不中止：宽限期后弹系统通知请人工
+            # 翻页找到，图继续等待，命中即恢复
+            **(
+                {
+                    "notify": (
+                        f"指定助战「{support}」未在列表中找到，"
+                        f"请手动翻页或更换好友列表"
+                    )
+                }
+                if support
+                else {}
+            ),
             # 指定礼装时经检查链过渡，开始任务不能同列——礼装不符时它
             # 会照常命中点击，绕过检查；不符路由由检查礼装的 on_error 承担
             "next": ([_T_MYSTIC_CHECK] if mystic else ["开始任务"]),

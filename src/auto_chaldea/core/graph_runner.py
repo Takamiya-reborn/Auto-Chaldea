@@ -16,6 +16,7 @@ from auto_chaldea.core.task_executor import (
 )
 from auto_chaldea.core.task_schema import normalize_region
 from auto_chaldea.utils.adb_device import click, get_size
+from auto_chaldea.utils.notify import windows_notify
 from auto_chaldea.utils.paths import ADB_PATH, TEMPLATE_DIR
 from auto_chaldea.utils.recognizer import find_all_matches
 from auto_chaldea.utils.screen import get_screen
@@ -29,6 +30,10 @@ VISIT_BACKOFF_FACTOR = 2.0
 # 画面回到了无候选的界面"，避免结算画面切换的瞬间误判收尾。仅作手写图
 # 的兜底收束；内置周回的收束走 stable_seconds 终点线锚点（正向证据）
 STORE_END_GRACE = 2.0
+
+# notify 提醒宽限期：等待无命中持续超过该秒数，且候选中有声明 notify
+# 的节点，弹一次 Windows 系统通知（每次等待至多一次，命中即重置）
+NOTIFY_AFTER = 10.0
 
 
 # 任务图结构错误：加载时立即报错，不让坏图运行到一半才失败
@@ -222,6 +227,7 @@ def _visit(
     interval = VISIT_RETRY_INTERVAL
     attempts = 0
     wait_started = time.monotonic()
+    notified = False
     # 终点线锚点观察中：(节点名, 首次命中时刻)。画面离开锚点（其他节点
     # 命中或无命中）即重置——"持续命中"才算数，防转场动画单帧闪现
     anchor = None
@@ -308,6 +314,19 @@ def _visit(
             continue
         if deadline is not None and time.monotonic() >= deadline:
             return _route_on_timeout(pending, nodes)
+        # notify 提醒：候选中声明 notify 的节点等待超宽限期仍无命中时，
+        # 弹一次系统通知请人工介入（如指定助战没翻到），图不中止
+        if not notified:
+            notify_node = next(
+                (name for name in pending if nodes[name].get("notify")), None
+            )
+            if notify_node is not None and (
+                time.monotonic() - wait_started >= NOTIFY_AFTER
+            ):
+                notify = nodes[notify_node]["notify"]
+                print(f"[graph] notify: {notify}")
+                windows_notify("Auto-Chaldea", notify)
+                notified = True
         # 状态仓收尾：仅在收尾阶段（收尾标志由 _visit 在命中节点时维护）
         # 等待无命中持续超过宽限期，视为"结算画面已点完"——本次图执行正
         # 常结束（次数是否耗尽由 worker 侧 while remaining > 0 决定是否继
