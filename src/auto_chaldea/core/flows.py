@@ -159,8 +159,10 @@ def _build_standard_farm(task):
             "_phase": "准备",
         },
         # 跳过链：开场 / 通关演出都可能挂跳过按钮，点它后在确认弹窗点"是"。
-        # 候选序即可选等待——按钮没出现就落回下一候选，不阻塞、无需超时。
-        # 白屏闪帧假命中点空也无害，确认框不出现自然落回后续候选
+        # 开场演出可能排在选助战之前（入口候选也挂跳过演出），确认后的
+        # 候选序覆盖演出前后两种落点。候选序即可选等待——按钮没出现就
+        # 落回下一候选，不阻塞、无需超时。白屏闪帧假命中点空也无害，确
+        # 认框不出现自然落回后续候选
         "跳过演出": {
             "template": _T_SKIP,
             # 按钮位置固定（两次截图实测均为 1126,12 起 142x56），region
@@ -168,12 +170,12 @@ def _build_standard_farm(task):
             # 候选，全靠色差兜底剔除，日志噪音大且留有误点窗口
             "region": "1116, 2, 1280, 76",
             "max_color_diff": _SKIP_MAX_COLOR_DIFF,
-            "next": ["演出确认", _battle_node(1), *_apple_nodes()],
+            "next": ["演出确认", "选助战", _battle_node(1), *_apple_nodes()],
             "_phase": "准备",
         },
         "演出确认": {
             "template": _T_YES,
-            "next": [_battle_node(1), *_apple_nodes()],
+            "next": ["选助战", _battle_node(1), *_apple_nodes()],
             "_phase": "准备",
         },
         "跳过收尾": {
@@ -186,7 +188,9 @@ def _build_standard_farm(task):
         },
         "收尾确认": {
             "template": _T_YES,
-            "next": ["结算点屏"],
+            # 跳过确认后可能直接回任务列表（结算点屏不出现），挂终点线
+            # 锚点兜底收束；锚点 action=none 只观察不点击
+            "next": ["结算点屏", "任务完成", "任务完成选关"],
             "_phase": "收尾",
         },
         **_mystic_node_map(mystic),
@@ -275,7 +279,8 @@ def _build_standard_farm(task):
             **_apple_node_map(),
         }
     )
-    return {"entry": ["选助战"], "nodes": nodes}
+    # 入口挂跳过演出：开场演出可能在选助战之前播放
+    return {"entry": ["选助战", "跳过演出"], "nodes": nodes}
 
 
 # 银苹果在金苹果之前 = 优先银色；苹果耗尽兜底
