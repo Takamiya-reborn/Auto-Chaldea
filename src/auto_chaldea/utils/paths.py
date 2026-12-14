@@ -17,8 +17,8 @@ DATA_DIR = REPO_ROOT / "data"
 SERVANT_DIR = DATA_DIR / "servants"
 MYSTIC_DIR = DATA_DIR / "mystics"
 TASK_DIR = DATA_DIR / "quests"
-# 流程写法参考样例，不作为任务参与扫描
-TASK_TEMPLATE_NAME = "flow-template.yaml"
+# 写法参考样例（flow / repeat），不作为任务参与扫描
+TASK_TEMPLATE_NAMES = ("template-flow.yaml", "template-repeat.yaml")
 
 
 __all__ = [
@@ -33,6 +33,6 @@ __all__ = [
     "REPO_ROOT",
     "SERVANT_DIR",
     "TASK_DIR",
-    "TASK_TEMPLATE_NAME",
+    "TASK_TEMPLATE_NAMES",
     "TEMPLATE_DIR",
 ]

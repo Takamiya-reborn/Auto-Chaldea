@@ -82,6 +82,7 @@ class AppController(QObject):
     taskTroopChanged = Signal()
     taskMysticChanged = Signal()
     taskSupportChanged = Signal()
+    taskIsRepeatChanged = Signal()
     runningChanged = Signal()
     pausedChanged = Signal()
     runningRowChanged = Signal()
@@ -134,6 +135,7 @@ class AppController(QObject):
         self._task_troop = ""
         self._task_mystic = ""
         self._task_support = ""
+        self._task_is_repeat = False
 
         self._running = False
         self._paused = False
@@ -233,6 +235,11 @@ class AppController(QObject):
     def taskSupport(self):
         return self._task_support
 
+    # repeat 任务：体力/苹果概念不存在，执行次数弹窗隐藏苹果勾选
+    @Property(bool, notify=taskIsRepeatChanged)
+    def taskIsRepeat(self):
+        return self._task_is_repeat
+
     @Property(bool, notify=runningChanged)
     def running(self):
         return self._running
@@ -330,6 +337,7 @@ class AppController(QObject):
             self._task_troop = ""
             self._task_mystic = ""
             self._task_support = ""
+            self._task_is_repeat = False
             self.selectedTaskPathChanged.emit()
             self._set_task_selected(False)
             return
@@ -380,6 +388,7 @@ class AppController(QObject):
             else ""
         )
         self._task_support = _format_support(task.get("support"))
+        self._task_is_repeat = task.get("_kind") == "repeat"
 
         self._selected_task_path = str(Path(path))
         self.selectedTaskPathChanged.emit()
@@ -833,6 +842,7 @@ class AppController(QObject):
         self.taskTroopChanged.emit()
         self.taskMysticChanged.emit()
         self.taskSupportChanged.emit()
+        self.taskIsRepeatChanged.emit()
 
 
 __all__ = ["AppController"]

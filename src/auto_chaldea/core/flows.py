@@ -41,15 +41,28 @@ TARGET_DOUBLE_DELAY = 0.5  # 第二击延迟：落在选卡动画里加速播放
 _FLOWS = {}
 
 
-# 展开 flow 任务为图任务；展开结果去掉 type 键保证幂等
+# 展开 flow / repeat 任务为图任务；展开结果去掉 type 键保证幂等
 def expand_flow(task):
     if not isinstance(task, dict) or not task.get("type"):
         return task
     kind = str(task["type"]).strip()
     if kind == "nodes":
         return task
+    if kind == "repeat":
+        if task.get("nodes"):
+            print("[flow] task defines both 'type: repeat' and 'nodes'; using 'nodes'")
+            return task
+        built = _build_repeat(task)
+        expanded = {key: value for key, value in task.items() if key != "type"}
+        # _kind 供 UI 区分任务类别（如执行次数弹窗隐藏苹果勾选）
+        expanded.update(
+            {"_kind": "repeat", "entry": built["entry"], "nodes": built["nodes"]}
+        )
+        return expanded
     if kind != "flow":
-        raise ValueError(f"Unknown type: {kind!r}, expected 'flow' or 'nodes'")
+        raise ValueError(
+            f"Unknown type: {kind!r}, expected 'flow', 'repeat' or 'nodes'"
+        )
     if task.get("nodes"):
         # 手写节点优先：两者同时存在时以 nodes 为准
         print("[flow] task defines both 'type: flow' and 'nodes'; using 'nodes'")
@@ -58,6 +71,42 @@ def expand_flow(task):
     expanded = {key: value for key, value in task.items() if key != "type"}
     expanded.update({"entry": built["entry"], "nodes": built["nodes"]})
     return expanded
+
+
+# ---- 标准重复 ----
+
+
+# repeat 任务构建：loop = 每轮重复的子步骤序列（复用子步骤语法）。
+# 一次图执行 = 一轮：入口先查结束条件（until 命中即 end_reason 提前收束），
+# 然后无条件进入执行节点跑一轮 loop，图收束后由 worker 的剩余轮数驱动
+# 下一轮；轮间等待由 loop 首步自己的识别重试承担，无需触发模板
+def _build_repeat(task):
+    steps = task.get("loop")
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("Repeat task requires a non-empty 'loop' list")
+    for step in steps:
+        if not isinstance(step, dict) or not step.get("template"):
+            raise ValueError(
+                f"Repeat 'loop' entries must be mappings with 'template': {step!r}"
+            )
+    # 无模板 = 无条件节点：不识别直接执行一轮 loop，只能处于候选末位
+    nodes = {"执行": {"steps": steps, "next": []}}
+    entry = ["执行"]
+    until = task.get("until")
+    if until is not None:
+        if not isinstance(until, str) or not until.strip():
+            raise ValueError(f"'until' must be a template path string: {until!r}")
+        # 入口先查结束条件：命中即 end_reason 提前收束（worker 回退剩余轮数），
+        # 不加 stable_seconds——锚点观察的收束不写 end_reason，会漏报
+        nodes["结束检查"] = {
+            "template": until.strip(),
+            "action": "none",
+            "end_reason": "结束条件达成",
+            "_phase": "收尾",
+            "next": [],
+        }
+        entry = ["结束检查", "执行"]
+    return {"entry": entry, "nodes": nodes}
 
 
 # ---- 标准周回 ----

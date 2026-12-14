@@ -1,0 +1,7 @@
+task_name: # 此处添加名字
+prerequisite: # 此处添加描述
+type: repeat
+until: # 可选：每轮开始前识别到该模板即提前收束（如素材不足提示弹窗）
+loop: # 每轮重复的子步骤序列，写法同节点子步骤（template/region/mode/double...）
+  - template: # 步骤
+

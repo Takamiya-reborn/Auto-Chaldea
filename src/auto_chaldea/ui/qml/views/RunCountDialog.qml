@@ -146,9 +146,12 @@ Window {
             }
         }
 
-        // 苹果策略勾选框（QSS runCountDialog QCheckBox 的 QML 版）
+        // 苹果策略勾选框（QSS runCountDialog QCheckBox 的 QML 版）；
+        // repeat 任务没有体力/苹果概念，隐藏（Column 跳过不可见项不占位）
         CheckBox {
             id: appleCheck
+
+            visible: !App.taskIsRepeat
 
             anchors.horizontalCenter: parent.horizontalCenter
             text: "体力不足时使用苹果继续（优先银苹果）"
