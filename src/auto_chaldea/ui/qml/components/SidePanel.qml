@@ -9,6 +9,8 @@ Rectangle {
 
     property string title: ""
     property bool refreshVisible: false
+    // 头部按钮字形：默认刷新；队列面板用作「新建队列」
+    property string actionIcon: Icons.refresh
     signal refreshRequested()
 
     default property alias content: contentHost.data
@@ -59,7 +61,7 @@ Rectangle {
             }
             Text {
                 anchors.centerIn: parent
-                text: Icons.refresh
+                text: panel.actionIcon
                 font.family: Icons.family
                 font.pixelSize: 14
                 color: Theme.goldText

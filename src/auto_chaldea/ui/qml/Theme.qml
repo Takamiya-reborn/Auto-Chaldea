@@ -73,7 +73,9 @@ QtObject {
     readonly property color hoverVeil: "#59ffffff" // rgba(255,255,255,0.35)
 
     // -- 通用 token --
-    readonly property string fontFamily: "Microsoft YaHei UI"
+    // 未来荧黑 Bold（assets/fonts，qml_bridge 启动时经 QFontDatabase 注册），
+    // 对照游戏真身字体 FZZhengHei-DB-GBK，OFL 可随包分发
+    readonly property string fontFamily: "Glow Sans SC Normal"
     readonly property int fontPx: 13
     readonly property int headerPx: 12
     readonly property int treePx: 12

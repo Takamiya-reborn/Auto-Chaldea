@@ -95,7 +95,7 @@ Item {
                     - 2 * parent.spacing
         }
 
-        // ---- 操作栏：执行 / 暂停 / 下一步 / 停止（右对齐） ----
+        // ---- 操作栏：仅加入队列（执行统一走队列页） ----
         Item {
             id: actionBar
             width: parent.width
@@ -108,29 +108,11 @@ Item {
                 spacing: 10
 
                 PillButton {
-                    text: "执行"
-                    glyph: Icons.play
-                    enabled: !App.running
-                    onClicked: App.requestRun()
-                }
-                PillButton {
-                    text: App.pauseLabel
-                    glyph: App.paused ? Icons.play : Icons.pause
-                    enabled: App.running
-                    onClicked: App.togglePause()
-                }
-                PillButton {
-                    text: "下一步"
-                    glyph: Icons.next
-                    // 防抖：跳步请求未被执行端消费前禁用，防连点重复推进
-                    enabled: App.running && !App.skipPending
-                    onClicked: App.skipStep()
-                }
-                PillButton {
-                    text: "停止"
-                    glyph: Icons.stop
-                    enabled: App.running
-                    onClicked: App.stopRun()
+                    text: "加入队列"
+                    glyph: Icons.queue
+                    // 入队不占设备，队列忙时也允许
+                    enabled: App.taskSelected
+                    onClicked: App.requestEnqueue()
                 }
             }
         }

@@ -3,10 +3,10 @@ import QtQuick.Controls
 import ".."
 import "../components"
 
-// 执行次数选择窗口：加减步进 + 常用轮数快捷键
+// 加入队列次数选择窗口：加减步进 + 常用轮数快捷键
 // （views/run_count_dialog.py 的 QML 版）——独立顶层窗口 + 应用级模态，
 // 与旧版 QDialog.exec() 语义一致：打开期间主窗口不可操作，点标题栏
-// 关闭 = 取消。打开由 App.runDialogRequested 触发（main.qml 置 visible）
+// 关闭 = 取消。打开由 App.enqueueDialogRequested 触发（main.qml 置 visible）
 Window {
     id: dialog
 
@@ -19,9 +19,9 @@ Window {
         return Math.max(minCount, Math.min(maxCount, Math.round(value)))
     }
 
-    // 确认：写入苹果策略并启动执行（对照旧版 accept 后取 value()）
+    // 确认：写入目标队列组（不启动执行，执行在队列页开始）
     function accept() {
-        App.confirmRun(dialog.count, dialog.useApples)
+        App.confirmEnqueue(dialog.count, dialog.useApples)
         dialog.visible = false
     }
 
@@ -31,7 +31,7 @@ Window {
     height: contentColumn.implicitHeight + 30 + 26
     minimumWidth: width
     maximumWidth: width
-    title: "执行次数 - Auto-Chaldea"
+    title: "加入队列 - Auto-Chaldea"
     color: "#3d76a2"
     flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         | Qt.MSWindowsFixedSizeDialogHint
@@ -39,12 +39,12 @@ Window {
     // 点标题栏关闭 = 取消（对照旧版 reject）
     onClosing: dialog.visible = false
 
-    // 每次打开时以上次执行值初始化（Window 没有 Popup 的 aboutToShow）
+    // 每次打开时以上次入队值初始化（Window 没有 Popup 的 aboutToShow）
     onVisibleChanged: {
         if (visible) {
-            count = App.lastTotal
-            useApples = App.lastUseApples
-            appleCheck.checked = App.lastUseApples
+            count = App.queue.lastTotal
+            useApples = App.queue.lastUseApples
+            appleCheck.checked = App.queue.lastUseApples
         }
     }
 
@@ -72,7 +72,7 @@ Window {
 
         OutlinedText {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "执行次数"
+            text: "加入队列次数"
             font.pixelSize: 18
             font.weight: Font.ExtraBold
         }
@@ -98,7 +98,13 @@ Window {
                 height: 46
                 anchors.verticalCenter: parent.verticalCenter
                 text: dialog.count
+                // Basic 样式默认 leftPadding = padding + 4（左 10 右 6），
+                // 居中对齐下文字整体左偏——对称化归零这个漂移
+                padding: 6
+                leftPadding: 6
+                rightPadding: 6
                 horizontalAlignment: TextInput.AlignHCenter
+                verticalAlignment: TextInput.AlignVCenter
                 renderType: TextInput.NativeRendering
                 font.family: Theme.fontFamily
                 font.pixelSize: 32
@@ -195,7 +201,7 @@ Window {
             spacing: 14
 
             PillButton {
-                text: "开始执行"
+                text: "加入队列"
                 onClicked: dialog.accept()
             }
             PillButton {

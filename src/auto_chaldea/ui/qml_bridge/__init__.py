@@ -16,7 +16,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 
 from auto_chaldea.ui.qml_bridge.app_controller import AppController
 from auto_chaldea.ui.qml_bridge.textured_background_item import TexturedBackgroundItem
-from auto_chaldea.utils.paths import QML_CONNECT, QML_MAIN
+from auto_chaldea.utils.paths import ASSETS_DIR, QML_CONNECT, QML_MAIN
 
 
 # 把 qtawesome 分发的 FontAwesome6 Solid 字体注册进 QFontDatabase，
@@ -29,6 +29,16 @@ def _register_fa6_font():
         return
 
 
+# 注册 assets/fonts 下的自备字体（未来荧黑 Bold，OFL 可随包分发），
+# QML 侧 Theme.fontFamily 以 family 名引用（"Glow Sans SC Normal"）
+def _register_app_fonts():
+    fonts_dir = ASSETS_DIR / "fonts"
+    if not fonts_dir.is_dir():
+        return
+    for match in sorted(fonts_dir.glob("*.otf")):
+        QFontDatabase.addApplicationFont(str(match))
+
+
 # QML 界面入口：两阶段加载（对照旧版先弹 ConnectDialog 的流程）——
 # 先加载连接窗口，连接成功后再加载主窗口。每个都是根 Window（嵌套
 # Window 在父窗口隐藏时不显示）。QML 文件从文件系统加载，不走 .qrc；
@@ -38,6 +48,7 @@ def start_qml_app(app) -> int:
     # Windows 默认 native 样式不支持 customization，必须显式 Basic
     QQuickStyle.setStyle("Basic")
     _register_fa6_font()
+    _register_app_fonts()
     controller = AppController()
     engine = QQmlApplicationEngine()
     # controller / engine 挂到 app 属性上保活：Python 局部引用一旦被

@@ -5,13 +5,11 @@
 from pathlib import Path
 
 from PySide6.QtCore import (
-    Property,
     QAbstractItemModel,
     QAbstractListModel,
     QModelIndex,
     Qt,
     QUrl,
-    Signal,
 )
 from PySide6.QtGui import QImage
 
@@ -272,9 +270,9 @@ class TemplateTreeModel(QAbstractItemModel):
         return None
 
 
-# ---- 步骤表：任务详情页的 5 列步骤列表 ----
-# 行数据来自 task_schema.task_step_view（keys: template/region/mode），
-# 结果列与运行高亮由控制器在收到 worker 信号后写入。
+# ---- 步骤表：任务详情页的 4 列静态步骤列表 ----
+# 行数据来自 task_schema.task_step_view（keys: template/region/mode）。
+# 任务是静态资源，表格仅做展示，无运行高亮与结果列。
 
 
 class StepTableModel(QAbstractListModel):
@@ -283,9 +281,6 @@ class StepTableModel(QAbstractListModel):
         _ROLE_BASE + 1: b"stepName",
         _ROLE_BASE + 2: b"region",
         _ROLE_BASE + 3: b"mode",
-        _ROLE_BASE + 4: b"resultText",
-        _ROLE_BASE + 5: b"resultColor",
-        _ROLE_BASE + 6: b"running",
     }
 
     def __init__(self, parent=None):
@@ -314,17 +309,10 @@ class StepTableModel(QAbstractListModel):
             return item["region"]
         if offset == 3:
             return item["mode"]
-        if offset == 4:
-            return item["resultText"]
-        if offset == 5:
-            return item["resultColor"]
-        if offset == 6:
-            return item["running"]
         return None
 
     # 整表重建（切换任务时）；rows 为 task_step_view 的行 dict 列表。
-    # 区域默认「全屏」、点击步骤显示「点击」、结果列初始「—」，均对照
-    # 旧 TaskStepTable.set_steps
+    # 区域默认「全屏」、点击步骤显示「点击」，均对照旧 TaskStepTable.set_steps
     def set_steps(self, rows):
         self.beginResetModel()
         self._rows = []
@@ -338,68 +326,9 @@ class StepTableModel(QAbstractListModel):
                     "stepName": str(row.get("template", "")),
                     "region": str(region),
                     "mode": str(mode),
-                    "resultText": "—",
-                    "resultColor": "#8a97b5",  # 奶油底上的弱化藏青
-                    "running": False,
                 }
             )
         self.endResetModel()
-        self.countChanged.emit()
 
     def setData(self, index, value, role=Qt.EditRole):  # - Qt 命名
         return False  # 表格仅由 Python 侧写入
-
-    # ---- 控制器专用写入接口 ----
-
-    def _touch(self, row):
-        top = self.index(row, 0)
-        self.dataChanged.emit(top, top)
-
-    def set_result(self, row, text, color):
-        if not 0 <= row < len(self._rows):
-            return
-        self._rows[row]["resultText"] = text
-        self._rows[row]["resultColor"] = color
-        self._touch(row)
-
-    def set_running_row(self, row):
-        old = next((i for i, item in enumerate(self._rows) if item["running"]), None)
-        for index, item in enumerate(self._rows):
-            item["running"] = index == row
-        if old is not None:
-            self._touch(old)
-        self._touch(row)
-        self.runningRowChanged.emit()
-
-    def clear_running_row(self):
-        for index, item in enumerate(self._rows):
-            if item["running"]:
-                item["running"] = False
-                self._touch(index)
-        self.runningRowChanged.emit()
-
-    # 当前执行行（0 基，-1 = 无）。QML 读它做底部衔接带的同色处理
-    runningRowChanged = Signal()
-
-    @Property(int, notify=runningRowChanged)
-    def runningRow(self):
-        return next((i for i, item in enumerate(self._rows) if item["running"]), -1)
-
-    def clear_results(self):
-        for index, item in enumerate(self._rows):
-            if item["running"]:
-                item["running"] = False
-                self._touch(index)
-            if item["resultText"] != "—" or item["resultColor"] != "#8a97b5":
-                item["resultText"] = "—"
-                item["resultColor"] = "#8a97b5"
-                self._touch(index)
-
-    # 行数只读属性：QML 衔接带用它算底缘行号。rowCount 是 Q_INVOKABLE
-    # 方法，QML 绑定里不带括号读到的是函数引用，Math.min 一掺就是 NaN，
-    # int 属性把 NaN 钳成 0——底缘行号恒 0，衔接带跟着错色
-    countChanged = Signal()
-
-    @Property(int, notify=countChanged)
-    def count(self):
-        return len(self._rows)

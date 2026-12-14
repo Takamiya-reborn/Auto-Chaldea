@@ -2,11 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import ".."
 
-// FGO 奶油底步骤表：5 列（#/步骤/区域/模式/结果）
+// FGO 奶油底步骤表：4 列（#/步骤/区域/模式），纯静态展示
 // （widgets/task_table.py 的 QML 版）。
 // 数据模型为单列行模型（QAbstractListModel columnCount=1），整行一个
-// delegate，行内按固定偏移排 6 个文本区；整行琥珀金高亮 / 隔行奶油底
-// 在 delegate 上实现，与旧表 SelectRows 语义一致。
+// delegate，行内按固定偏移排 4 个文本区，隔行奶油底在 delegate 上实现。
 // 滚动条完全独立于表格外（对照旧 ScrollBox：视图 | 滚动条并排，双向
 // 同步），手柄不再与表格边框重叠
 Item {
@@ -39,11 +38,10 @@ Item {
         readonly property int colNum: 36
         readonly property int colRegion: 84
         readonly property int colMode: 64
-        readonly property int colResult: 84
         readonly property real rowWidth: tableFrame.width
             - 2 * tableFrame.border.width
         readonly property real colStep: tableFrame.rowWidth
-            - colNum - colRegion - colMode - colResult
+            - colNum - colRegion - colMode
         readonly property int rowPx: 28
 
         // 隔行底色（偶/奇行）
@@ -137,8 +135,11 @@ Item {
             HeaderCell { width: tableFrame.colNum; label: "#" }
             HeaderCell { width: tableFrame.colStep; label: "步骤" }
             HeaderCell { width: tableFrame.colRegion; label: "区域" }
-            HeaderCell { width: tableFrame.colMode; label: "模式" }
-            HeaderCell { width: tableFrame.colResult; label: "结果"; showRightLine: false }
+            HeaderCell {
+                width: tableFrame.colMode
+                label: "模式"
+                showRightLine: false
+            }
         }
 
         TableView {
@@ -171,16 +172,12 @@ Item {
                 required property string stepName
                 required property string region
                 required property string mode
-                required property string resultText
-                required property string resultColor
-                required property bool running
 
-                // 隔行奶油色；执行中整行琥珀金
-                color: rowDelegate.running ? Theme.attention
-                    : rowDelegate.row % 2 === 0 ? tableFrame.rowEven
+                // 隔行奶油色
+                color: rowDelegate.row % 2 === 0 ? tableFrame.rowEven
                     : tableFrame.rowOdd
 
-                // 行内 5 个文本区：num / step / region / mode / result
+                // 行内 4 个文本区：num / step / region / mode
                 component CellText: Text {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
@@ -195,8 +192,7 @@ Item {
                     x: 0
                     width: tableFrame.colNum
                     horizontalAlignment: Text.AlignHCenter
-                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
-                    font.bold: rowDelegate.running
+                    color: "#2c3a57"
                     text: rowDelegate.num
                 }
                 CellText {
@@ -204,43 +200,29 @@ Item {
                     width: tableFrame.colStep
                     horizontalAlignment: Text.AlignLeft
                     leftPadding: 8
-                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
-                    font.bold: rowDelegate.running
+                    color: "#2c3a57"
                     text: rowDelegate.stepName
                 }
                 CellText {
                     x: tableFrame.colNum + tableFrame.colStep
                     width: tableFrame.colRegion
                     horizontalAlignment: Text.AlignHCenter
-                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
-                    font.bold: rowDelegate.running
+                    color: "#2c3a57"
                     text: rowDelegate.region
                 }
                 CellText {
                     x: tableFrame.colNum + tableFrame.colStep + tableFrame.colRegion
                     width: tableFrame.colMode
                     horizontalAlignment: Text.AlignHCenter
-                    color: rowDelegate.running ? Theme.textOnCream : "#2c3a57"
-                    font.bold: rowDelegate.running
+                    color: "#2c3a57"
                     text: rowDelegate.mode
-                }
-                CellText {
-                    x: tableFrame.rowWidth - tableFrame.colResult
-                    width: tableFrame.colResult
-                    horizontalAlignment: Text.AlignHCenter
-                    // 结果列：高亮期间转藏青（对照 set_running_row），常规弱化灰
-                    color: rowDelegate.running ? Theme.textOnCream
-                        : rowDelegate.resultColor
-                    font.bold: rowDelegate.running
-                    text: rowDelegate.resultText
                 }
 
                 // 列分隔线（浅网格，压在文本区之间）
                 Repeater {
                     model: [tableFrame.colNum,
                             tableFrame.colNum + tableFrame.colStep,
-                            tableFrame.colNum + tableFrame.colStep + tableFrame.colRegion,
-                            tableFrame.rowWidth - tableFrame.colResult]
+                            tableFrame.colNum + tableFrame.colStep + tableFrame.colRegion]
 
                     Rectangle {
                         required property int index
@@ -249,7 +231,7 @@ Item {
                         y: 0
                         width: 1
                         height: parent.height
-                        color: rowDelegate.running ? "transparent" : "#55ddd2b8"
+                        color: "#55ddd2b8"
                     }
                 }
 
@@ -259,7 +241,7 @@ Item {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: rowDelegate.running ? "transparent" : "#ddd2b8"
+                    color: "#ddd2b8"
                 }
             }
 
@@ -285,29 +267,6 @@ Item {
             onContentYChanged: syncBar()
             onContentHeightChanged: syncBar()
             onHeightChanged: syncBar()
-
-            // 执行跟随：运行行变化时把该行滚进视口（居中偏置）。行已可见
-            // 则不动，不打断用户手动滚动；行数少内容不满一屏时无需滚动
-            function followRunning() {
-                const row = App.stepModel.runningRow
-                if (row < 0) {
-                    return
-                }
-                const rowTop = row * tableFrame.rowPx
-                const rowBottom = rowTop + tableFrame.rowPx
-                if (rowTop >= contentY && rowBottom <= contentY + height) {
-                    return
-                }
-                let target = rowTop - (height - tableFrame.rowPx) / 2
-                const travel = contentHeight - height
-                contentY = Math.max(0, Math.min(target, Math.max(0, travel)))
-            }
-            Connections {
-                target: App.stepModel
-                function onRunningRowChanged() {
-                    table.followRunning()
-                }
-            }
         }
     }
 

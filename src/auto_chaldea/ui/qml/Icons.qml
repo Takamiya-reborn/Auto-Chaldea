@@ -5,8 +5,13 @@ import QtQuick
 
 QtObject {
     readonly property string tasks: "\uf0ca" // fa6s.list-ul
+    readonly property string queue: "\uf0ae" // fa6s.list-check
     readonly property string templates: "\uf302" // fa6s.images
     readonly property string settings: "\uf013" // fa6s.gear
+    readonly property string plus: "\uf067" // fa6s.plus
+    readonly property string arrowUp: "\uf062" // fa6s.arrow-up
+    readonly property string arrowDown: "\uf063" // fa6s.arrow-down
+    readonly property string trash: "\uf2ed" // fa6s.trash-can
     readonly property string refresh: "\uf2f1" // fa6s.rotate
     readonly property string play: "\uf04b" // fa6s.play
     readonly property string pause: "\uf04c" // fa6s.pause

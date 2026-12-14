@@ -76,6 +76,11 @@ Rectangle {
         }
         PanelButton {
             index: 1
+            glyph: Icons.queue
+            label: "队列"
+        }
+        PanelButton {
+            index: 2
             glyph: Icons.templates
             label: "模板"
         }
@@ -88,7 +93,7 @@ Rectangle {
 
         // 设置固定在最底部，面板序号对应 PANEL_SETTINGS
         PanelButton {
-            index: 2
+            index: 3
             glyph: Icons.settings
             label: "设置"
         }

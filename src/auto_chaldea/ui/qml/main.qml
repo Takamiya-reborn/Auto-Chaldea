@@ -20,7 +20,7 @@ ApplicationWindow {
     title: "Auto-Chaldea"
     color: Theme.canvas
 
-    property int currentPanel: 0 // 0 任务 / 1 模板 / 2 设置
+    property int currentPanel: 0 // 0 任务 / 1 队列 / 2 模板 / 3 设置
     property bool panelVisible: true
 
     // 连接窗口（connect_window.qml）由 Python 侧先行加载；
@@ -62,24 +62,30 @@ ApplicationWindow {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
 
-        // 侧栏面板栈：同一位置三选一显示
+        // 侧栏面板栈：同一位置四选一显示
         TaskPanel {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             visible: window.panelVisible && window.currentPanel === 0
         }
-        TemplatesPanel {
+        QueuePanel {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             visible: window.panelVisible && window.currentPanel === 1
         }
-        SettingsPanel {
+        TemplatesPanel {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             visible: window.panelVisible && window.currentPanel === 2
+        }
+        SettingsPanel {
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            visible: window.panelVisible && window.currentPanel === 3
         }
 
         // 详情区：侧栏可见时右移 300px；模板面板切模板放大图，
@@ -95,16 +101,20 @@ ApplicationWindow {
 
             TaskDetailView {
                 anchors.fill: parent
-                visible: window.currentPanel !== 1
+                visible: window.currentPanel === 0 || window.currentPanel === 3
+            }
+            QueueDetailView {
+                anchors.fill: parent
+                visible: window.currentPanel === 1
             }
             TemplateDetailView {
                 anchors.fill: parent
-                visible: window.currentPanel === 1
+                visible: window.currentPanel === 2
             }
         }
     }
 
-    // ---- 执行次数对话框（App.requestRun 校验通过后弹出）----
+    // ---- 加入队列对话框（App.requestEnqueue 校验通过后弹出）----
     RunCountDialog {
         id: runCountDialog
     }
@@ -112,7 +122,7 @@ ApplicationWindow {
     Connections {
         target: App
 
-        function onRunDialogRequested() {
+        function onEnqueueDialogRequested() {
             runCountDialog.visible = true
         }
     }
