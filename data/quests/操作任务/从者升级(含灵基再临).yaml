@@ -1,0 +1,5 @@
+task_name: 从者升级
+prerequisite: 升级角色用的，会进行灵基再临，需要备好素材，会进行再临
+type: repeat
+until: []
+loop:

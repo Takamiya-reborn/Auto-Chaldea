@@ -1,0 +1,5 @@
+task_name: 从者升级
+prerequisite: 对于已经最终再临的角色升级，会消耗从者币冲120，会自动喂圣杯
+type: repeat
+until: []
+loop:

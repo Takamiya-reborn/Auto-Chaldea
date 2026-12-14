@@ -1,0 +1,5 @@
+task_name: 从者升级
+prerequisite: 升级角色用的，只升级，遇到升到等级上限不会进行灵基再临
+type: repeat
+until: []
+loop:
