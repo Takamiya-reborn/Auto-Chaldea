@@ -63,13 +63,19 @@ def expand_flow(task):
 # ---- 标准周回 ----
 
 
-# support → 指定助战从者：单个字符串。未指定用 default/ 通用锚点；指定
-# 用 specific/<名字> 专属描述文本模板，命中即点击选中该条目。专属模板
-# 未截图加载即报错；返回 (名字或 None, 选助战节点模板路径)
+# support → 指定助战从者：单个字符串。未指定把 default/ 下全部模板组成
+# 逗号分隔的锚点池（任一出现即点最上方的命中，如 选助战 友情点锚点、
+# 客将从者 NPC 标题）；指定用 specific/<名字> 专属描述文本模板，命中即
+# 点击选中该条目。专属模板未截图加载即报错；返回 (名字或 None, 选助战
+# 节点模板路径，锚点池为逗号分隔)
 def _resolve_support(task):
     value = task.get("support")
     if value in (None, ""):
-        return None, "助战池/default/选助战"
+        default_dir = TEMPLATE_DIR / "助战池" / "default"
+        anchors = sorted(path.stem for path in default_dir.glob("*.png"))
+        if not anchors:
+            raise ValueError("助战池/default 下没有任何锚点模板，请先截图")
+        return None, ",".join(f"助战池/default/{name}" for name in anchors)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"'support' must be a single servant name, got: {value!r}")
     name = value.strip()
@@ -158,7 +164,9 @@ def _build_standard_farm(task):
     nodes = {
         "选助战": {
             "template": support_template,
-            "region": "右",
+            # 未指定助战时是全屏锚点池（客将从者标题在左半屏），不能裁右半；
+            # 指定助战时专属描述文本都落在条目右列，region 右避免左侧误命中
+            "region": None if support is None else "右",
             # 指定助战时列表里没翻到不中止：宽限期后弹系统通知请人工
             # 翻页找到，图继续等待，命中即恢复
             **(

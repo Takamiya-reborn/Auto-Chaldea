@@ -18,7 +18,7 @@ from auto_chaldea.core.task_schema import normalize_region
 from auto_chaldea.utils.adb_device import click, get_size
 from auto_chaldea.utils.notify import windows_notify
 from auto_chaldea.utils.paths import ADB_PATH, TEMPLATE_DIR
-from auto_chaldea.utils.recognizer import find_all_matches
+from auto_chaldea.utils.recognizer import find_all_matches, find_all_matches_multi
 from auto_chaldea.utils.screen import get_screen
 
 # 访问一轮（扫描全部候选）无命中时的重扫起始间隔 / 封顶 / 倍率
@@ -409,17 +409,31 @@ def _scan_candidates(
             # 无条件节点（已校验只能处于末位）：直接命中
             return name, None, False, False
 
-        matches = find_all_matches(
-            template_path,
-            adb_path=adb_path,
-            template_dir=template_dir,
-            region=normalize_region(node.get("region")),
-            # 匹配区域与模板的最大平均色差：过滤"结构一致、仅灰度差异"的
-            # 灰化目标（如苹果用完后的图标），缺省不过滤
-            max_color_diff=node.get("max_color_diff"),
-            device=device,
-            screen=screen,
-        )
+        # 逗号分隔的模板 = 锚点池：同一帧扫多模板，任一出现即命中，
+        # 重叠时保留置信度高者，按屏幕位置排序（最上方的先点）。
+        # find_all_matches_multi 不支持 max_color_diff，池成员靠模板自身
+        # 精度（专属描述文本/独有徽章）保证不误命中
+        if "," in str(template_path):
+            matches = find_all_matches_multi(
+                [t.strip() for t in str(template_path).split(",") if t.strip()],
+                adb_path=adb_path,
+                template_dir=template_dir,
+                region=normalize_region(node.get("region")),
+                device=device,
+                screen=screen,
+            )
+        else:
+            matches = find_all_matches(
+                template_path,
+                adb_path=adb_path,
+                template_dir=template_dir,
+                region=normalize_region(node.get("region")),
+                # 匹配区域与模板的最大平均色差：过滤"结构一致、仅灰度差异"的
+                # 灰化目标（如苹果用完后的图标），缺省不过滤
+                max_color_diff=node.get("max_color_diff"),
+                device=device,
+                screen=screen,
+            )
         index = int(node.get("index") or 0)
         if len(matches) <= index:
             continue
