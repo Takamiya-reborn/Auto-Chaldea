@@ -79,7 +79,7 @@ def main():
 
     repo_root = Path(__file__).resolve().parents[1]
     adb_path = repo_root / "assets" / "platform-tools" / "adb.exe"
-    template_path = args.template_path.resolve()
+    template_path = (repo_root / "assets" / "template" / args.template_path).resolve()
     if not template_path.is_file():
         parser.error(f"模板图像不存在：{template_path}")
     if template_path.suffix.lower() not in IMAGE_SUFFIXES:
