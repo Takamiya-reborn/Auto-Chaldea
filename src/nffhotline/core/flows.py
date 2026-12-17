@@ -181,7 +181,7 @@ def _mystic_node_map(mystic):
             "template": f"礼装池/{mystic}",
             "action": "none",
             "notify": (
-                f"礼装不符：请手动更换御主礼装为「{mystic}」，换好后自动继续"
+                f"礼装不符：请手动更换御主礼装为「{mystic}」，替换完成后NFF继续为您服务♡"
             ),
             "next": ["开始任务"],
             "_phase": "准备",
@@ -222,7 +222,7 @@ def _build_standard_farm(task):
                 {
                     "notify": (
                         f"指定助战「{support}」未在列表中找到，"
-                        f"请手动翻页或更换好友列表"
+                        f"请手动翻页或更换好友列表，替换完成后NFF继续为您服务♡"
                     )
                 }
                 if support
