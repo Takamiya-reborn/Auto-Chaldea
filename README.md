@@ -1,5 +1,15 @@
 # NFF Hotline
 
+<div align="center">
+  <img src="assets/logo/logo.png" width="300" alt="logo">
+
+  [![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+  [![PySide6](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qtforpython/)
+  [![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?logo=opencv&logoColor=white)](https://opencv.org/)
+  [![ADB](https://img.shields.io/badge/ADB-3DDC84?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
+  [![uv](https://img.shields.io/badge/uv-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+</div>
+
 > **这里是 NFF 热线♡**
 >
 > 听闻御主的周回永远刷不完，NFF 特此派驻精明能干的女秘书一名，前来赴任。

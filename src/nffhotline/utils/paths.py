@@ -9,6 +9,7 @@ REPO_ROOT = EXECUTABLE_ROOT if (EXECUTABLE_ROOT / "assets").is_dir() else SOURCE
 NFF_HOTLINE_DIR = Path(__file__).resolve().parents[1]
 QML_DIR = NFF_HOTLINE_DIR / "ui" / "qml"
 ASSETS_DIR = REPO_ROOT / "assets"
+APP_ICON = ASSETS_DIR / "logo" / "NFFHotline.ico"
 ADB_PATH = ASSETS_DIR / "platform-tools" / "adb.exe"
 TEMPLATE_DIR = ASSETS_DIR / "template"
 QML_CONNECT = QML_DIR / "connect_window.qml"
@@ -23,6 +24,7 @@ TASK_TEMPLATE_NAMES = ("template-flow.yaml", "template-repeat.yaml")
 
 __all__ = [
     "ADB_PATH",
+    "APP_ICON",
     "ASSETS_DIR",
     "NFF_HOTLINE_DIR",
     "DATA_DIR",

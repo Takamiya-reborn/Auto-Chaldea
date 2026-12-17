@@ -10,13 +10,13 @@ import qtawesome  # noqa: F401  QML 直接复用其分发的 FA6 字体文件
 
 from pathlib import Path
 
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QIcon
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from nffhotline.ui.qml_bridge.app_controller import AppController
 from nffhotline.ui.qml_bridge.textured_background_item import TexturedBackgroundItem
-from nffhotline.utils.paths import ASSETS_DIR, QML_CONNECT, QML_MAIN
+from nffhotline.utils.paths import ASSETS_DIR, APP_ICON, QML_CONNECT, QML_MAIN
 
 
 # 把 qtawesome 分发的 FontAwesome6 Solid 字体注册进 QFontDatabase，
@@ -47,6 +47,9 @@ def start_qml_app(app) -> int:
     # 全部控件自绘定制（ScrollBar/Dialog background 等），
     # Windows 默认 native 样式不支持 customization，必须显式 Basic
     QQuickStyle.setStyle("Basic")
+    # 应用级窗口图标：连接窗口 / 主窗口两个根 Window 都走这个默认值
+    if APP_ICON.is_file():
+        app.setWindowIcon(QIcon(str(APP_ICON)))
     _register_fa6_font()
     _register_app_fonts()
     controller = AppController()

@@ -21,11 +21,14 @@ $nuitkaArguments = @(
     "-m", "nuitka",
     "--standalone",
     "--windows-console-mode=disable",
+    "--windows-icon-from-ico=assets/logo/NFFHotline.ico",
     "--enable-plugins=pyside6",
     # QML 运行时（qmldir、QtQuick/Layouts/Effects 插件 DLL）：插件对
     # QtQml/QtQuick 的静态检测不可靠，必须显式声明
     "--include-qt-plugins=qml",
     "--include-data-dir=assets=assets",
+    # logo 源图仅 README 展示用，运行时只读 .ico，排除 png 减包
+    "--noinclude-data-files=assets/logo/*.png",
     "--include-data-dir=data=data",
     # QML 源文件随包目录打包（引擎按 paths.QML_DIR 从包内加载）
     "--include-data-dir=src/nffhotline/ui/qml=nffhotline/ui/qml",
