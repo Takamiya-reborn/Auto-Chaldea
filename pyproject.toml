@@ -1,5 +1,5 @@
 [project]
-name = "auto-chaldea"
+name = "nffhotline"
 version = "0.1.0"
 description = "Fate/GO Assistant"
 readme = "README.md"
@@ -20,7 +20,7 @@ url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
 
 [project.scripts]
-auto-chaldea = "auto_chaldea:main"
+nffhotline = "nffhotline:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]

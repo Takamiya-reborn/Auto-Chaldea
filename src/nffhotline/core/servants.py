@@ -1,0 +1,259 @@
+# 从者档案：data/servants/<职介>/<名称>.yaml
+# 为技能条目（skill）、选目标（target）、宝具（np）提供「角色引用 → 模板路径」的
+# 解析；编写规则与档案字段说明见 docs/task-yaml.md 的「从者档案」一节。
+# null 字段 = 待截图登记：档案可以留空慢慢补，只有任务引用到时才会报错。
+# 角色池截图命名：portraitN.png / avatarN.png = 灵基第 N 阶段立绘/头像，
+# portrait_形态名.png / avatar_形态名.png = 灵衣/变体；
+# 立绘填数字/形态名（或留 null）时自动按此约定映射；头像无档案字段，
+# 由 target / avatar 字段直接扫目录引用（立绘/头像同理，同名多副本用 N号位 消歧）
+
+import re
+
+import yaml
+
+from nffhotline.utils.paths import SERVANT_DIR, TEMPLATE_DIR
+
+SKILL_SLOTS = ("1", "2", "3")
+
+_DB = None
+
+
+# 名称/昵称/引用的归一化：去空白、全角－转半角，匹配时忽略这两类书写差异
+def normalize_name(value):
+    return re.sub(r"\s+", "", str(value)).replace("－", "-")
+
+
+def _icon_templates(value, context):
+    # 技能图标值：技能池序号（int）或并列列表（同一技能的多个图标变体，任一命中）
+    if value is None:
+        return None
+    numbers = [value] if isinstance(value, int) else value
+    if not isinstance(numbers, list) or not numbers:
+        raise ValueError(f"{context}: 技能图标须为技能池序号或序号列表，got {value!r}")
+    templates = []
+    for number in numbers:
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise ValueError(f"{context}: 非法技能池序号 {number!r}")
+        templates.append(f"技能池/skill_{number}")
+    return templates
+
+
+def _portrait_names(value, context):
+    # 立绘/模板值：null / 单文件名 / 文件名列表（多形态并列），统一为列表或 None；
+    # 纯数字文件名（灵基阶段立绘）允许直接写数字
+    if value is None:
+        return None
+    names = [value] if isinstance(value, (str, int)) else value
+    if (
+        not isinstance(names, list)
+        or not names
+        or not all(isinstance(name, (str, int)) and str(name).strip() for name in names)
+    ):
+        raise ValueError(f"{context}: 须为文件名或文件名列表，got {value!r}")
+    # 单字符串里按半角逗号拆分（无括号简写 模板: A, B）；全角逗号不拆——
+    # 宝具名本身含全角逗号（吾坚毅之子啊，必抗创世之理）
+    return [
+        piece for name in names for piece in re.split(r",", str(name).strip()) if piece
+    ]
+
+
+class Servant:
+    # 单份档案：字段校验（立绘/头像/宝具由目录扫描解析，档案不再登记灵基形态）
+    def __init__(self, data, path):
+        self.path = path
+        self.name = str(data.get("名称") or path.stem).strip()
+        if not self.name:
+            raise ValueError(f"{path}: 从者文件名不能为空")
+        class_name = str(data.get("职介") or "").strip()
+        if class_name != path.parent.name:
+            raise ValueError(
+                f"{path}: 职介 {class_name!r} 与目录名 {path.parent.name!r} 不一致"
+            )
+        self.class_name = class_name
+        aliases = data.get("昵称") or []
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        self.aliases = [str(alias).strip() for alias in aliases if str(alias).strip()]
+
+        self.skills = self._load_skills(data.get("技能"))
+        self.np_templates = _portrait_names(
+            data.get("宝具", {}).get("模板"), f"{path} 宝具 模板"
+        )
+
+    def _load_skills(self, value):
+        # 技能：扁平映射 1/2/3 → 图标；不同灵基/强化变体用 [] 并列，不分技能组
+        if not isinstance(value, dict) or not value:
+            raise ValueError(f"{self.path}: 技能 须为非空映射")
+        unknown = [key for key in value if str(key) not in SKILL_SLOTS]
+        if unknown:
+            raise ValueError(
+                f"{self.path}: 技能 须为 {{1/2/3: 技能池序号或序号列表}}，"
+                f"非法键 {unknown!r}（不同灵基/强化变体用 [] 并列，不分技能组）"
+            )
+        return {
+            str(slot): _icon_templates(icon, f"{self.path} 技能{slot}")
+            for slot, icon in value.items()
+        }
+
+    def keys(self):
+        return [self.name, *self.aliases]
+
+    def __iter__(self):
+        # 迭代即遍历引用键（名称 + 昵称），ServantDB 直接 for key in servant
+        return iter(self.keys())
+
+
+class ServantDB:
+    # 名称 + 昵称 → 档案；键冲突即失败（引用歧义在加载期暴露）
+    def __init__(self, servants):
+        self._by_key = {}
+        for servant in servants:
+            for key in servant:
+                normalized = normalize_name(key)
+                if not normalized:
+                    continue
+                existing = self._by_key.get(normalized)
+                if existing is not None and existing is not servant:
+                    raise ValueError(
+                        f"角色键 {key!r} 同时出现在 {existing.path.name} 与 "
+                        f"{servant.path.name}，请改用不同昵称"
+                    )
+                self._by_key[normalized] = servant
+
+    def resolve(self, name):
+        return self._by_key.get(normalize_name(name))
+
+    def registered_keys(self):
+        return sorted(self._by_key)
+
+
+def load_servants(force=False):
+    # 加载并缓存全部档案；force=True 用于档案修改后的强制重载
+    global _DB
+    if _DB is None or force:
+        if not SERVANT_DIR.exists():
+            raise ValueError(f"从者档案目录不存在：{SERVANT_DIR}")
+        servants = []
+        for path in sorted(SERVANT_DIR.rglob("*.yaml")):
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError(f"{path}: 档案须为映射")
+            servants.append(Servant(data, path))
+        _DB = ServantDB(servants)
+    return _DB
+
+
+def resolve_skill(ref):
+    # "名字/技能号" → {"templates": [...], "label": 原文, "servant": 角色名}
+    db = load_servants()
+    parts = [part.strip() for part in str(ref).split("/")]
+    if len(parts) != 2:
+        raise ValueError(f"skill 引用 {ref!r} 须为 名字/技能号")
+    name, slot = parts
+    if slot not in SKILL_SLOTS:
+        raise ValueError(f"skill 引用 {ref!r} 的技能号须为 1/2/3，got {slot!r}")
+    servant = db.resolve(name)
+    if servant is None:
+        raise ValueError(
+            f"skill 引用 {ref!r}：未登记的角色 {name!r}，已登记：{db.registered_keys()}"
+        )
+    templates = servant.skills.get(slot)
+    if not templates:
+        raise ValueError(
+            f"skill 引用 {ref!r}：{servant.name} 的技能{slot}图标未登记"
+            f"（{servant.path.name}），请先补 技能池 截图并填入档案"
+        )
+    return {"templates": templates, "label": str(ref).strip(), "servant": servant.name}
+
+
+def resolve_troop(entries):
+    # troop 字段 → 归一化名/昵称 → 位次列表（1 起）。
+    # 位次 = 队伍顺序：1-3 前排（决定技能栏分区 1/2/3号位与宝具卡槽分区）、
+    # 4-6 后备（换人替补，只有 target / avatar 引用需要用到位次）；
+    # 同名多副本（自出 + 助战）合法，此时一个名字对应多个位次，
+    # 引用其技能时须写 "N号位名字/技能号" 前缀消歧
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 6:
+        raise ValueError(
+            f"troop 须为位次顺序的从者名列表（1-6 人：1-3 前排、4-6 后备）: {entries!r}"
+        )
+    db = load_servants()
+    positions = {}
+    for position, entry in enumerate(entries, 1):
+        if not isinstance(entry, str) or not entry.strip():
+            raise ValueError(f"troop 第{position}位须为从者名: {entry!r}")
+        servant = db.resolve(entry)
+        if servant is None:
+            raise ValueError(
+                f"troop 第{position}位 {entry!r}：未登记的角色，"
+                f"已登记：{db.registered_keys()}"
+            )
+        for key in servant:
+            positions.setdefault(normalize_name(key), []).append(position)
+    return positions
+
+
+def _resolve_portrait_ref(ref, kind):
+    # 角色引用 → 角色池模板列表；非角色引用返回 None（调用方按原始模板路径处理）
+    # 不做灵基/形态的显式指定：直接扫 角色池/<名称>/ 下全部
+    # portrait*.png（target）/ avatar*.png（avatar，与立绘按余部一一配对命名）
+    # 名字        → 目录下全部立绘/头像（并列任一命中）
+    # 名字/序号    → portrait{N}.png / avatar{N}.png（如 奥尔加玛丽/1，须已截）
+    # 名字/形态名  → portrait_{形态名}.png / avatar_{形态名}.png（如 摩根/冬之女王）
+    # 同名多副本（自出 + 助战占多个位次）的消歧由调用方用 N号位 前缀处理
+    db = load_servants()
+    parts = [part.strip() for part in str(ref).split("/")]
+    if len(parts) > 2:
+        raise ValueError(f"{kind} {ref!r} 段数过多，须为 名字 或 名字/形态")
+    servant = db.resolve(parts[0])
+    if servant is None:
+        return None
+    directory = TEMPLATE_DIR / "角色池" / servant.name
+    prefix = "avatar" if kind == "avatar" else "portrait"
+    noun = "头像" if kind == "avatar" else "立绘"
+    if len(parts) == 1:
+        stems = [path.stem[len(prefix) :] for path in directory.glob(f"{prefix}*.png")]
+        if not stems:
+            raise ValueError(
+                f"{kind} {ref!r}：{servant.name} 还没有已截的{noun}，"
+                f"请先截 角色池/{servant.name}/{prefix}N.png"
+            )
+    else:
+        selector = parts[1]
+        stem = f"{selector}" if selector.isdigit() else f"_{selector}"
+        if not (directory / f"{prefix}{stem}.png").exists():
+            raise ValueError(
+                f"{kind} {ref!r}：角色池/{servant.name}/{prefix}{stem}.png 未登记，"
+                f"请先补该{noun}截图"
+            )
+        stems = [stem]
+    # 灵基阶段号按数值序排前、形态名排后，multi 模式取最靠前命中时稳定可预期
+    stems.sort(key=lambda s: (0, int(s)) if s.isdigit() else (1, s))
+    return [f"角色池/{servant.name}/{prefix}{stem}" for stem in stems]
+
+
+def resolve_target(ref):
+    # target 字段的值 → 立绘模板列表（目标菜单匹配立绘）
+    return _resolve_portrait_ref(ref, "target")
+
+
+def resolve_avatar(ref):
+    # avatar 字段的值 → 头像模板列表（avatar*.png，与立绘按余部一一配对命名）
+    return _resolve_portrait_ref(ref, "avatar")
+
+
+def resolve_np(name):
+    # 角色引用 → 宝具模板列表（强化改名并列，任一命中）；非角色引用返回 None
+    # 宝具卡面按角色归档：角色池/<角色名>/宝具/<宝具名>.png，宝具名即档案 模板 值
+    db = load_servants()
+    servant = db.resolve(name)
+    if servant is None:
+        return None
+    if not servant.np_templates:
+        raise ValueError(
+            f"np {name!r}：{servant.name} 的宝具模板未登记"
+            f"（{servant.path.name}），请先截 角色池/{servant.name}/宝具/ 卡面"
+            f"并在 宝具.模板 填宝具名"
+        )
+    return [
+        f"角色池/{servant.name}/宝具/{template}" for template in servant.np_templates
+    ]

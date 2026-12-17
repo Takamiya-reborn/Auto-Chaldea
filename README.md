@@ -1,6 +1,6 @@
-# Auto-Chaldea
+# NFF Hotline
 
-Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工具，核心思路是：
+NFF Hotline 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工具，核心思路是：
 
 - 通过 ADB 连接 Android 设备/模拟器
 - 截图并对当前画面进行模板识别
@@ -57,7 +57,7 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 
 - `scripts/` 目录下的脚本属于开发辅助工具，不参与正式项目构成
 - 这些脚本用于在开发过程中抓取屏幕、生成/校验模板、调试识别逻辑
-- 正式项目功能由 `src/auto_chaldea/` 和 `assets/` 负责，而不是脚本目录本身
+- 正式项目功能由 `src/nffhotline/` 和 `assets/` 负责，而不是脚本目录本身
 - 开发者可在需要时手动运行脚本来补充 `assets/template/`，并据此迭代任务配置
 
 ## 目录结构
@@ -73,7 +73,7 @@ Auto-Chaldea 是一个基于 ADB、OpenCV 和 PySide6 的 FGO 自动化辅助工
 │   ├── servants/            # 从者档案（角色引用 → 技能/立绘/宝具模板）
 │   └── task/                # YAML 任务配置
 ├── src/
-│   └── auto_chaldea/
+│   └── nffhotline/
 │       ├── __init__.py
 │       ├── core/
 │       │   ├── task_executor.py
@@ -117,7 +117,7 @@ uv sync
 ### 启动桌面应用
 
 ```powershell
-uv run auto-chaldea
+uv run nffhotline
 ```
 
 ### 打包 Windows 程序
@@ -181,15 +181,15 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 主要代码入口：
 
 - `main.py`：程序启动入口
-- `src/auto_chaldea/__init__.py`：导出 `main` 与常用执行函数
-- `src/auto_chaldea/core/task_loader.py`：加载任务（flow 在此展开为节点图）
-- `src/auto_chaldea/core/task_executor.py`：执行任务步骤
-- `src/auto_chaldea/core/graph_runner.py`：沿节点图行走执行
-- `src/auto_chaldea/core/flows.py`：内置标准周回 flow（troop 分区、苹果节点在此展开）
-- `src/auto_chaldea/core/servants.py`：从者档案解析
-- `src/auto_chaldea/utils/adb_device.py`：ADB 设备连接、点击、滑动和尺寸读取
-- `src/auto_chaldea/utils/recognizer.py`：识别逻辑
-- `src/auto_chaldea/ui/`：桌面端界面
+- `src/nffhotline/__init__.py`：导出 `main` 与常用执行函数
+- `src/nffhotline/core/task_loader.py`：加载任务（flow 在此展开为节点图）
+- `src/nffhotline/core/task_executor.py`：执行任务步骤
+- `src/nffhotline/core/graph_runner.py`：沿节点图行走执行
+- `src/nffhotline/core/flows.py`：内置标准周回 flow（troop 分区、苹果节点在此展开）
+- `src/nffhotline/core/servants.py`：从者档案解析
+- `src/nffhotline/utils/adb_device.py`：ADB 设备连接、点击、滑动和尺寸读取
+- `src/nffhotline/utils/recognizer.py`：识别逻辑
+- `src/nffhotline/ui/`：桌面端界面
 
 ### 2. 添加一个新任务
 
@@ -200,13 +200,13 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 
 ### 3. 调整识别逻辑
 
-- 识别逻辑主要在 `src/auto_chaldea/utils/recognizer.py`
+- 识别逻辑主要在 `src/nffhotline/utils/recognizer.py`
 - 区域逻辑与模板常量在 `task_schema.py` 等模块中处理
-- 若需要修改点击方式、截图流程或设备操作，直接查看 `src/auto_chaldea/utils/adb_device.py`
+- 若需要修改点击方式、截图流程或设备操作，直接查看 `src/nffhotline/utils/adb_device.py`
 
 ### 4. 修改界面
 
-- 主窗口入口：`src/auto_chaldea/ui/main_window.py`
+- 主窗口入口：`src/nffhotline/ui/main_window.py`
 - 任务列表面板：`task_panel.py`
 - 任务详情/执行控制：`task_detail.py`
 - 设备状态监控：`device_monitor.py`
@@ -231,10 +231,10 @@ uv run scripts/check.py "Path to template image" --device SERIAL
 如果你是想在这个仓库上继续开发，最值得优先看的几个文件是：
 
 - `main.py`
-- `src/auto_chaldea/__init__.py`
-- `src/auto_chaldea/core/task_executor.py`
-- `src/auto_chaldea/core/task_loader.py`
-- `src/auto_chaldea/utils/recognizer.py`
+- `src/nffhotline/__init__.py`
+- `src/nffhotline/core/task_executor.py`
+- `src/nffhotline/core/task_loader.py`
+- `src/nffhotline/utils/recognizer.py`
 - `data/quests/`
 - `assets/template/`
 

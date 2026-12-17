@@ -19,15 +19,15 @@ def _show_startup_error(error):
 
     ctypes.windll.user32.MessageBoxW(
         0,
-        f"Auto-Chaldea 启动失败。\n\n{details}\n错误详情已保存到：\n{log_path}",
-        "Auto-Chaldea",
+        f"NFF Hotline 启动失败。\n\n{details}\n错误详情已保存到：\n{log_path}",
+        "NFF Hotline",
         0x10,
     )
 
 
 if __name__ == "__main__":
     try:
-        from auto_chaldea import main
+        from nffhotline import main
 
         main()
     except Exception as error:

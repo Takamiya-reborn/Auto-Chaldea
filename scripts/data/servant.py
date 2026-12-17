@@ -43,7 +43,7 @@ except (AttributeError, ValueError):
 def api(params):
     query = urllib.parse.urlencode({**params, "format": "json"})
     request = urllib.request.Request(
-        f"{API}?{query}", headers={"User-Agent": "auto-chaldea-servant/0.1"}
+        f"{API}?{query}", headers={"User-Agent": "nffhotline-servant/0.1"}
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -341,8 +341,8 @@ def run_check():
     # 体检：角色池目录对账（命名 / 孤儿截图 / 头像配对）；立绘由目录扫描解析，
     # 档案不再登记，存在即有效
     sys.path.insert(0, str(REPO_ROOT / "src"))
-    from auto_chaldea.core.servants import load_servants
-    from auto_chaldea.utils.paths import TEMPLATE_DIR
+    from nffhotline.core.servants import load_servants
+    from nffhotline.utils.paths import TEMPLATE_DIR
 
     db = load_servants(force=True)
     problems, todos = [], []
@@ -500,7 +500,7 @@ def main():
         # 生成后立即用档案加载器校验，结构问题当场暴露
         sys.path.insert(0, str(REPO_ROOT / "src"))
         try:
-            from auto_chaldea.core.servants import load_servants
+            from nffhotline.core.servants import load_servants
 
             load_servants(force=True)
             print()
